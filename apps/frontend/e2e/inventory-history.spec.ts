@@ -83,11 +83,11 @@ test('an adjustment appears in the SKU history right away', async ({ page }) => 
   await login(page, adminEmail);
   const sku = skuFor(0);
   await page.goto(`/admin/inventory?variantId=${variantId.get(sku)}`);
-  const row = page.getByRole('listitem', { name: sku, exact: true });
+  const row = page.getByRole('row', { name: sku, exact: true });
   await expect(row).toBeVisible();
 
   await page.getByRole('button', { name: `Điều chỉnh ${sku}`, exact: true }).click();
-  await page.getByLabel('Số lượng thay đổi').fill('5');
+  await page.getByRole('button', { name: '+5', exact: true }).click();
   await page.getByLabel('Lý do điều chỉnh').fill('Nhập kho e2e');
   await page.getByRole('button', { name: 'Lưu điều chỉnh', exact: true }).click();
   await expect(page.getByText('Khả dụng: 15', { exact: true })).toBeVisible();

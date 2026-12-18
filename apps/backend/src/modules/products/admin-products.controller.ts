@@ -25,13 +25,13 @@ export class AdminProductsController {
   }
 
   @Post()
-  create(@Body() dto: ProductDto) {
-    return this.products.create(dto);
+  create(@CurrentUser() user: UserIdentity, @Body() dto: ProductDto) {
+    return this.products.create(user.id, dto);
   }
 
   @Patch(':id')
-  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ProductUpdateDto) {
-    return this.products.update(id, dto);
+  update(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: UserIdentity, @Body() dto: ProductUpdateDto) {
+    return this.products.update(id, user.id, dto);
   }
 
   @Post(':id/publish')

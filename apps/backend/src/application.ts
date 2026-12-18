@@ -12,6 +12,15 @@ import helmet from 'helmet';
 import { SessionResources } from './modules/auth/session.resources.js';
 import { HttpExceptionFilter } from './common/http-exception.filter.js';
 
+function flattenValidationErrors(errors: ValidationError[], prefix = ''): Array<{ field: string; message: string }> {
+  return errors.flatMap((error) => {
+    const field = prefix ? `${prefix}.${error.property}` : error.property;
+    const own = Object.values(error.constraints ?? {}).map((message) => ({ field, message }));
+    const nested = error.children?.length ? flattenValidationErrors(error.children, field) : [];
+    return [...own, ...nested];
+  });
+}
+
 export async function createApplication(config: AppConfig): Promise<NestExpressApplication> {
   // Keep errors/warnings (500 causes, mail delivery failures); skip Nest's startup/route noise.
   const app = await NestFactory.create<NestExpressApplication>(AppModule.register(config), { logger: ['error', 'warn'] });
@@ -35,7 +44,7 @@ export async function createApplication(config: AppConfig): Promise<NestExpressA
   app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true,
     validationError: { target: false, value: false },
     exceptionFactory: (errors: ValidationError[]) => new BadRequestException({ code: 'VALIDATION_ERROR', message: 'Thông tin chưa hợp lệ.',
-      fieldErrors: errors.flatMap((error) => Object.values(error.constraints ?? {}).map((message) => ({ field: error.property, message }))) }),
+      fieldErrors: flattenValidationErrors(errors) }),
   }));
   if (config.swaggerEnabled && config.nodeEnv !== 'production') {
     const document = SwaggerModule.createDocument(app, new DocumentBuilder().setTitle('Clothing Shop API').setVersion('1').addCookieAuth('shop.sid').build());

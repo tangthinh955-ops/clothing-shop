@@ -10,6 +10,45 @@ const result = (row: InventoryMovement) => ({ id: row.id, variantId: row.variant
 @Injectable()
 export class InventoryService {
   constructor(@Inject(PrismaService) private readonly db: PrismaService) {}
+  async initializeVariantStock(
+    tx: Prisma.TransactionClient,
+    variantId: string,
+    initialStock: number,
+    actorId: string,
+  ) {
+    if (!Number.isInteger(initialStock) || initialStock < 0 || initialStock > 1_000_000 || !actorId.trim()) {
+      throw new BadRequestException({ code: 'VALIDATION_ERROR', message: 'Số lượng tồn ban đầu không hợp lệ.' });
+    }
+    if (initialStock === 0) {
+      await tx.inventory.create({ data: { variantId } });
+      return;
+    }
+    const reason = 'Nhập tồn ban đầu';
+    const key = `initial-stock:${variantId}`;
+    const requestHash = createHash('sha256')
+      .update(JSON.stringify(['initial_stock', variantId, initialStock, reason, actorId]))
+      .digest('hex');
+    await tx.inventory.create({
+      data: { variantId, onHand: initialStock, reserved: 0, version: 1 },
+    });
+    await tx.inventoryMovement.create({
+      data: {
+        variantId,
+        actorId,
+        actorType: 'ADMIN',
+        source: 'ADMIN_ADJUSTMENT',
+        effectKey: key,
+        key,
+        requestHash,
+        delta: initialStock,
+        reason,
+        before: 0,
+        after: initialStock,
+        reserved: 0,
+        version: 1,
+      },
+    });
+  }
   async adjust(actorId: string, key: string | undefined, dto: AdjustmentDto) {
     if (!key || !/^[A-Za-z0-9_-]{16,120}$/.test(key) || !dto.delta) throw new BadRequestException({ code: 'VALIDATION_ERROR', message: 'Cần Idempotency-Key hợp lệ và lượng thay đổi khác 0.' });
     const hash = createHash('sha256').update(JSON.stringify([dto.variantId, dto.delta, dto.reason, dto.expectedVersion])).digest('hex');

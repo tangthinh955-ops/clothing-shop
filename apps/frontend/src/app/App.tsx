@@ -5,6 +5,7 @@ import { CheckoutPage } from '../features/checkout/pages/CheckoutPage';
 import { OrderSubmissionProvider } from '../features/checkout/OrderSubmissionProvider';
 import { OrderDetailPage } from '../features/orders/pages/OrderDetailPage';
 import { OrderLookupPage } from '../features/orders/pages/OrderLookupPage';
+import { AdminLayout } from '../layouts/AdminLayout';
 import { StoreLayout } from '../layouts/StoreLayout';
 import { AuthPage } from '../features/auth/pages/AuthPage';
 import { VerifyPage } from '../features/auth/pages/VerifyPage';
@@ -47,16 +48,19 @@ export function App() {
         <Route path="reset-password" element={<AuthPage key="reset" mode="reset" />} />
         <Route path="verify-email" element={<VerifyPage />} />
         <Route path="account" element={<PrivateRoute>{(user) => <AccountPage user={user} />}</PrivateRoute>} />
-        <Route path="admin" element={<PrivateRoute admin>{() => <AdminPage />}</PrivateRoute>} />
-        <Route path="admin/categories" element={<PrivateRoute admin>{() => <CategoriesPage />}</PrivateRoute>} />
-        <Route path="admin/inventory" element={<PrivateRoute admin>{() => <InventoryPage />}</PrivateRoute>} />
-        <Route path="admin/products" element={<PrivateRoute admin>{() => <ProductsPage />}</PrivateRoute>} />
-        <Route path="admin/products/new" element={<PrivateRoute admin>{() => <ProductCreatePage />}</PrivateRoute>} />
-        <Route path="admin/products/:productId" element={<PrivateRoute admin>{() => <ProductEditPage />}</PrivateRoute>} />
-        <Route path="admin/orders" element={<PrivateRoute admin>{() => <AdminOrdersPage />}</PrivateRoute>} />
-        <Route path="admin/orders/:orderId" element={<PrivateRoute admin>{() => <AdminOrderDetailPage />}</PrivateRoute>} />
-        <Route path="admin/settings" element={<PrivateRoute admin>{() => <SettingsPage />}</PrivateRoute>} />
         {policyPages.map((policy) => <Route key={policy.path} path={policy.path} element={<PolicyPage policy={policy} />} />)}
+        <Route path="*" element={<NotFoundPage />} />
+      </Route>
+      <Route path="admin" element={<PrivateRoute admin>{(user) => <AdminLayout user={user} />}</PrivateRoute>}>
+        <Route index element={<AdminPage />} />
+        <Route path="categories" element={<CategoriesPage />} />
+        <Route path="inventory" element={<InventoryPage />} />
+        <Route path="products" element={<ProductsPage />} />
+        <Route path="products/new" element={<ProductCreatePage />} />
+        <Route path="products/:productId" element={<ProductEditPage />} />
+        <Route path="orders" element={<AdminOrdersPage />} />
+        <Route path="orders/:orderId" element={<AdminOrderDetailPage />} />
+        <Route path="settings" element={<SettingsPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

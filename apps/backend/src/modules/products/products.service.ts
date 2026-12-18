@@ -1,5 +1,6 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { SHOP_NAME } from '../../config/shop.js';
+import { InventoryService } from '../inventory/inventory.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { conflict, databaseError, publishRuleConflict } from '../../common/database-errors.js';
@@ -22,7 +23,10 @@ function view(row: Row, admin: boolean) {
 
 @Injectable()
 export class ProductsService {
-  constructor(@Inject(PrismaService) private readonly db: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly db: PrismaService,
+    @Inject(InventoryService) private readonly inventory: InventoryService,
+  ) {}
   async list(query: ProductQuery | AdminProductQuery, admin = false) {
     const where: Prisma.ProductWhereInput = { ...(admin ? {} : visible),
       ...(query.categoryId ? { categoryId: query.categoryId } : {}),
@@ -77,18 +81,45 @@ export class ProductsService {
     if (new Set(dto.variants.map((v) => v.sku)).size !== dto.variants.length
       || new Set(dto.variants.map((v) => `${v.size}:${v.color}`)).size !== dto.variants.length) conflict('SKU hoặc tổ hợp size/màu bị trùng.');
   }
-  async create(dto: ProductDto) {
+  async create(actorId: string, dto: ProductDto) {
     this.validate(dto);
     if (dto.variants.some((v) => v.id)) throw new BadRequestException('Biến thể mới không nhận ID có sẵn.');
     try {
-      const row = await this.db.product.create({ data: { name: dto.name, slug: dto.slug, description: dto.description,
-        categoryId: dto.categoryId, priceFrom: Math.min(...(dto.variants.some((v) => v.active) ? dto.variants.filter((v) => v.active) : dto.variants).map((v) => v.price)),
-        variants: { create: dto.variants.map(({ id: _id, ...v }) => ({ ...v, inventory: { create: {} } })) } }, include });
-      return view(row, true);
+      return await this.db.$transaction(async (tx) => {
+        const active = dto.variants.filter((v) => v.active);
+        const created = await tx.product.create({
+          data: {
+            name: dto.name,
+            slug: dto.slug,
+            description: dto.description,
+            categoryId: dto.categoryId,
+            priceFrom: Math.min(...(active.length ? active : dto.variants).map((v) => v.price)),
+            variants: { create: dto.variants.map(({ id: _id, initialStock: _stock, ...v }) => v) },
+          },
+          include: { variants: true },
+        });
+        const initialStockBySku = new Map(dto.variants.map((v) => [v.sku, v.initialStock ?? 0]));
+        for (const createdVariant of created.variants) {
+          await this.inventory.initializeVariantStock(
+            tx,
+            createdVariant.id,
+            initialStockBySku.get(createdVariant.sku) ?? 0,
+            actorId,
+          );
+        }
+        const row = await tx.product.findUniqueOrThrow({ where: { id: created.id }, include });
+        return view(row, true);
+      });
     } catch (error) { databaseError(error); }
   }
-  async update(id: string, dto: ProductUpdateDto) {
+  async update(id: string, actorId: string, dto: ProductUpdateDto) {
     this.validate(dto);
+    if (dto.variants.some((v) => v.id !== undefined && v.initialStock !== undefined)) {
+      throw new BadRequestException({
+        code: 'VALIDATION_ERROR',
+        message: 'Không thể đặt tồn ban đầu cho biến thể đã lưu. Hãy điều chỉnh trong mục Tồn kho.',
+      });
+    }
     try {
       return await this.db.$transaction(async (tx) => {
         const changed = await tx.product.updateMany({ where: { id, version: dto.expectedVersion }, data: { version: { increment: 1 } } });
@@ -100,9 +131,13 @@ export class ProductsService {
         const category = await tx.category.findUnique({ where: { id: dto.categoryId } });
         if (!category) throw new BadRequestException('Danh mục không hợp lệ.');
         if (before.status === 'PUBLISHED' && (!category.active || !dto.variants.some((v) => v.active))) publishRuleConflict('Sản phẩm đang xuất bản cần danh mục và biến thể đang bật.');
-        for (const { id: variantId, ...v } of dto.variants) {
-          if (variantId) await tx.variant.update({ where: { id: variantId }, data: v });
-          else await tx.variant.create({ data: { ...v, productId: id, inventory: { create: {} } } });
+        for (const { id: variantId, initialStock, ...v } of dto.variants) {
+          if (variantId) {
+            await tx.variant.update({ where: { id: variantId }, data: v });
+          } else {
+            const created = await tx.variant.create({ data: { ...v, productId: id } });
+            await this.inventory.initializeVariantStock(tx, created.id, initialStock ?? 0, actorId);
+          }
         }
         const active = dto.variants.filter((v) => v.active);
         const row = await tx.product.update({ where: { id }, data: { name: dto.name, slug: dto.slug, description: dto.description, categoryId: dto.categoryId,

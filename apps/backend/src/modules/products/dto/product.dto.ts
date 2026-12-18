@@ -51,6 +51,12 @@ export class VariantDto {
 
   @IsBoolean()
   active!: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1000000)
+  initialStock?: number;
 }
 
 export class ProductDto {

@@ -1,9 +1,25 @@
-import { Alert, Box, Button, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Paper, Stack, TextField, Typography } from '@mui/material';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import type { Category } from '../../categories/api/categories.api';
 import { ApiError } from '../../../../shared/api/client';
-import { productSizes, type ProductInput, type ProductSize } from '../api/products.api';
+import type { Category } from '../../categories/api/categories.api';
+import { slugifyVietnamese } from '../../shared/slugify';
+import type { ProductInput, ProductSize } from '../api/products.api';
+import { ColorGroupsEditor } from './ColorGroupsEditor';
+import {
+  createColorGroup,
+  flattenColorGroups,
+  mapServerVariantErrors,
+  refreshAutoSkus,
+  toggleSizeInGroup,
+  totalVariantCount,
+  updateGroupColor,
+  updateSizeInitialStock,
+  updateSizeSku,
+  validateProductPriceAndGroups,
+  type ColorGroupDraft,
+} from './colorGroups';
 import { ProductInfoFields, type ProductInfoValues } from './ProductInfoFields';
+import { maxVariants } from './variantDrafts';
 
 interface Props {
   categories: Category[];
@@ -11,14 +27,23 @@ interface Props {
 }
 
 export function ProductCreateForm({ categories, onSubmit }: Props) {
-  const [info, setInfo] = useState<ProductInfoValues>({ name: '', slug: '', description: '', categoryId: categories[0]?.id ?? '' });
-  const [sku, setSku] = useState('');
-  const [size, setSize] = useState<ProductSize>('M');
-  const [color, setColor] = useState('');
+  const initialInfo: ProductInfoValues = { name: '', slug: '', description: '', categoryId: categories[0]?.id ?? '' };
+  const [info, setInfo] = useState<ProductInfoValues>(initialInfo);
   const [price, setPrice] = useState('');
+  const [groups, setGroups] = useState<ColorGroupDraft[]>(() => [
+    createColorGroup('color-1', '', '', ['M'], () => 'size-1'),
+  ]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-  const [fields, setFields] = useState<Record<string, string>>({});
+  const [infoFields, setInfoFields] = useState<Record<string, string>>({});
+  const [priceError, setPriceError] = useState('');
+  const [colorErrors, setColorErrors] = useState<Record<string, string>>({});
+  const [sizeErrors, setSizeErrors] = useState<Record<string, string>>({});
+  const [skuErrors, setSkuErrors] = useState<Record<string, string>>({});
+  const [stockErrors, setStockErrors] = useState<Record<string, string>>({});
+  const slugTouched = useRef(false);
+  const nextGroupSeq = useRef(1);
+  const nextSizeSeq = useRef(1);
   const busy = useRef(false);
   const errorSummary = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -27,57 +52,183 @@ export function ProductCreateForm({ categories, onSubmit }: Props) {
     if (error) errorSummary.current?.focus();
   }, [error]);
 
+  const nextSizeKey = () => `size-${++nextSizeSeq.current}`;
+  const nextGroupKey = () => `color-${++nextGroupSeq.current}`;
+
+  function handleInfoChange(nextInfo: ProductInfoValues) {
+    let resolved = nextInfo;
+    if (nextInfo.slug !== info.slug) {
+      slugTouched.current = true;
+    } else if (nextInfo.name !== info.name && !slugTouched.current) {
+      resolved = { ...nextInfo, slug: slugifyVietnamese(nextInfo.name) };
+    }
+    setInfo(resolved);
+    if (resolved.slug !== info.slug) {
+      setGroups((current) => refreshAutoSkus(current, resolved.slug));
+    }
+  }
+
+  function handleColorChange(groupKey: string, color: string) {
+    setGroups((current) => current.map((group) => (
+      group.key === groupKey ? updateGroupColor(group, color, info.slug) : group
+    )));
+  }
+
+  function handleToggleSize(groupKey: string, size: ProductSize) {
+    setGroups((current) => current.map((group) => (
+      group.key === groupKey ? toggleSizeInGroup(group, size, info.slug, nextSizeKey) : group
+    )));
+  }
+
+  function handleSkuChange(groupKey: string, size: ProductSize, sku: string) {
+    setGroups((current) => current.map((group) => (
+      group.key === groupKey ? updateSizeSku(group, size, sku) : group
+    )));
+  }
+
+  function handleInitialStockChange(groupKey: string, size: ProductSize, value: string) {
+    setGroups((current) => current.map((group) => (
+      group.key === groupKey ? updateSizeInitialStock(group, size, value) : group
+    )));
+  }
+
+  function handleAddGroup() {
+    setGroups((current) => {
+      const total = totalVariantCount(current);
+      if (total >= maxVariants) return current;
+      const previous = current[current.length - 1];
+      const activeSizes = previous ? previous.sizes.filter((row) => row.active).map((row) => row.size) : [];
+      const defaultSizes: readonly ProductSize[] = activeSizes.length > 0 ? activeSizes : ['M'];
+      const allowedSizes = defaultSizes.slice(0, maxVariants - total);
+      return [...current, createColorGroup(nextGroupKey(), info.slug, '', allowedSizes, nextSizeKey)];
+    });
+  }
+
+  function handleRemoveGroup(groupKey: string) {
+    const removed = groups.length > 1 ? groups.find((group) => group.key === groupKey) : undefined;
+    if (!removed) return;
+    const removedSizeKeys = new Set(removed.sizes.map((row) => row.key));
+    setGroups((current) => (current.length <= 1 ? current : current.filter((group) => group.key !== groupKey)));
+    setColorErrors((prev) => {
+      const next = { ...prev };
+      delete next[groupKey];
+      return next;
+    });
+    setSizeErrors((prev) => {
+      const next = { ...prev };
+      delete next[groupKey];
+      return next;
+    });
+    if (removedSizeKeys.size > 0) {
+      setSkuErrors((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => !removedSizeKeys.has(key))));
+      setStockErrors((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => !removedSizeKeys.has(key))));
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy.current) return;
     setError('');
-    setFields({});
-    const amount = Number(price);
-    if (!Number.isInteger(amount) || amount < 1 || amount > 100000000) {
-      setError('Giá phải là số nguyên từ 1 đến 100.000.000 VND.');
+    setInfoFields({});
+    const validation = validateProductPriceAndGroups(price, groups);
+    setPriceError(validation.priceError);
+    setColorErrors(validation.colorErrors);
+    setSizeErrors(validation.sizeErrors);
+    setSkuErrors(validation.skuErrors);
+    setStockErrors(validation.stockErrors);
+    if (validation.summaryError) {
+      setError(validation.summaryError);
       return;
     }
     busy.current = true;
     setPending(true);
     try {
-      await onSubmit({ name: info.name, slug: info.slug, description: info.description, categoryId: info.categoryId,
-        variants: [{ sku, size, color, price: amount, active: true }] });
+      await onSubmit({
+        name: info.name,
+        slug: info.slug,
+        description: info.description,
+        categoryId: info.categoryId,
+        variants: flattenColorGroups(groups, Number(price.trim())),
+      });
     } catch (cause: unknown) {
       setError(cause instanceof ApiError ? cause.message : 'Chưa tạo được sản phẩm. Vui lòng thử lại.');
-      if (cause instanceof ApiError) setFields(Object.fromEntries(cause.fieldErrors.map((field) => [field.field, field.message])));
+      if (cause instanceof ApiError) {
+        const mapped = mapServerVariantErrors(cause.fieldErrors, groups);
+        setInfoFields(mapped.infoFields);
+        setPriceError(mapped.priceError);
+        setColorErrors(mapped.colorErrors);
+        setSizeErrors(mapped.sizeErrors);
+        setSkuErrors(mapped.skuErrors);
+        setStockErrors(mapped.stockErrors);
+      }
     } finally {
       busy.current = false;
       setPending(false);
     }
   }
 
-  return <Box component="form" aria-label="Tạo sản phẩm nháp" aria-busy={pending} onSubmit={(event) => { void submit(event); }}>
-    <Stack spacing={2.5}>
-      {error && <Alert severity="error" ref={errorSummary} tabIndex={-1}>{error}</Alert>}
-      <Typography component="h2" variant="h5">Thông tin sản phẩm</Typography>
-      <ProductInfoFields idPrefix={id} categories={categories} values={info} fields={fields} disabled={pending} onChange={setInfo} />
-      <Box component="fieldset" sx={{ m: 0, p: 0, border: 0, minWidth: 0 }}>
-        <Typography component="legend" variant="h5" sx={{ mb: 2.5 }}>Biến thể đầu tiên</Typography>
-        <Stack spacing={2.5}>
-          <TextField id={`${id}-sku`} label="SKU 1" value={sku} disabled={pending} onChange={(event) => setSku(event.target.value)}
-            error={Boolean(fields['variants.0.sku'])} helperText={fields['variants.0.sku'] ?? 'Mã riêng, ví dụ COTTON-M-DEN. Được lưu bằng chữ hoa.'}
-            slotProps={{ htmlInput: { required: true, maxLength: 64, pattern: '[a-zA-Z0-9]([a-zA-Z0-9_]|-)*' } }} />
-          <TextField id={`${id}-size`} select label="Size 1" value={size} disabled={pending} onChange={(event) => {
-            const selected = productSizes.find((value) => value === event.target.value);
-            if (selected) setSize(selected);
-          }} error={Boolean(fields['variants.0.size'])} helperText={fields['variants.0.size']} slotProps={{ select: { native: true } }}>
-            {productSizes.map((value) => <option key={value} value={value}>{value}</option>)}
-          </TextField>
-          <TextField id={`${id}-color`} label="Màu 1" value={color} disabled={pending} onChange={(event) => setColor(event.target.value)}
-            error={Boolean(fields['variants.0.color'])} helperText={fields['variants.0.color']}
-            slotProps={{ htmlInput: { required: true, maxLength: 40 } }} />
-          <TextField id={`${id}-price`} label="Giá 1 (VND)" type="number" value={price} disabled={pending} onChange={(event) => setPrice(event.target.value)}
-            error={Boolean(fields['variants.0.price'])} helperText={fields['variants.0.price'] ?? 'Số nguyên từ 1 đến 100.000.000 VND.'}
-            slotProps={{ htmlInput: { required: true, min: 1, max: 100000000, step: 1, inputMode: 'numeric' } }} />
-        </Stack>
+  return (
+    <Box
+      component="form"
+      aria-label="Tạo sản phẩm nháp"
+      aria-busy={pending}
+      onSubmit={(event) => { void submit(event); }}
+    >
+      {error && (
+        <Alert severity="error" ref={errorSummary} tabIndex={-1} sx={{ mb: 2.5 }}>
+          {error}
+        </Alert>
+      )}
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 5fr) minmax(0, 7fr)' }, alignItems: 'start', gap: 2.5 }}>
+        <Paper elevation={0} sx={{ p: { xs: 2.5, sm: 3.5 }, minWidth: 0 }}>
+          <Stack spacing={2.5}>
+            <Typography component="h2" variant="h5">Thông tin sản phẩm</Typography>
+            <ProductInfoFields
+              idPrefix={id}
+              categories={categories}
+              values={info}
+              fields={infoFields}
+              disabled={pending}
+              onChange={handleInfoChange}
+            />
+            <TextField
+              id={`${id}-price`}
+              label="Giá bán (VND)"
+              type="number"
+              value={price}
+              disabled={pending}
+              onChange={(event) => setPrice(event.target.value)}
+              error={Boolean(priceError)}
+              helperText={priceError || 'Áp dụng chung cho mọi màu và size của sản phẩm.'}
+              slotProps={{ htmlInput: { required: true, min: 1, max: 100000000, step: 1, inputMode: 'numeric' } }}
+            />
+            <Typography variant="body2" color="text.secondary">
+              Sản phẩm được lưu nháp; tồn kho từng size lấy theo số lượng ban đầu đã nhập (mặc định 0). Khách chưa xem được sản phẩm này.
+            </Typography>
+            <Button type="submit" variant="contained" disabled={pending}>
+              {pending ? 'Đang lưu…' : 'Lưu sản phẩm'}
+            </Button>
+          </Stack>
+        </Paper>
+        <Paper elevation={0} sx={{ p: { xs: 2.5, sm: 3.5 }, minWidth: 0 }}>
+          <ColorGroupsEditor
+            idPrefix={id}
+            mode="create"
+            groups={groups}
+            colorErrors={colorErrors}
+            sizeErrors={sizeErrors}
+            skuErrors={skuErrors}
+            stockErrors={stockErrors}
+            disabled={pending}
+            onColorChange={handleColorChange}
+            onToggleSize={handleToggleSize}
+            onSkuChange={handleSkuChange}
+            onInitialStockChange={handleInitialStockChange}
+            onAddGroup={handleAddGroup}
+            onRemoveGroup={handleRemoveGroup}
+          />
+        </Paper>
       </Box>
-      <Typography variant="body2" color="text.secondary">Sản phẩm được lưu nháp, tồn kho ban đầu bằng 0. Khách chưa xem được sản phẩm này.</Typography>
-      <Button type="submit" variant="contained" disabled={pending}>{pending ? 'Đang lưu…' : 'Lưu sản phẩm'}</Button>
-    </Stack>
-  </Box>;
+    </Box>
+  );
 }

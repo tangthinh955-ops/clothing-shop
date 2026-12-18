@@ -35,6 +35,8 @@ async function fill(overrides: Partial<Record<string, string>> = {}) {
 describe('settings form', () => {
   it('shows all six fields prefilled with the saved configuration', () => {
     renderForm();
+    expect(screen.getByRole('heading', { name: 'Vận chuyển & thanh toán' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Tài khoản nhận chuyển khoản (VietQR)' })).toBeVisible();
     expect(screen.getByLabelText('Phí giao hàng')).toHaveValue('45000');
     expect(screen.getByLabelText('Hạn chuyển khoản')).toHaveValue('150');
     expect(screen.getByLabelText('Tên ngân hàng')).toHaveValue('Ngân hàng thử');

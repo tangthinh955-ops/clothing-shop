@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ApiError } from '../../../../shared/api/client';
 import { categoriesApi } from '../../categories/api/categories.api';
+import { inventoryKey } from '../../inventory/api/inventory.api';
 import { productsApi, productsKey, type Product, type ProductImagesInput, type ProductUpdateInput } from '../api/products.api';
 import { ProductEditForm } from '../components/ProductEditForm';
 import { ProductImagesManager } from '../components/ProductImagesManager';
@@ -32,7 +33,7 @@ export function ProductEditPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
 
-  if (detail.data && snapshot === null) setSnapshot(detail.data);
+  if (detail.data && snapshot === null && !detail.isFetching && !detail.isError) setSnapshot(detail.data);
 
   function beginOperation(next: Operation) {
     // The page owns this lock so a form remount cannot clear an in-flight operation.
@@ -52,6 +53,7 @@ export function ProductEditPage() {
     try {
       const saved = await update.mutateAsync(input);
       await queryClient.invalidateQueries({ queryKey: productsKey });
+      void queryClient.invalidateQueries({ queryKey: inventoryKey });
       void navigate('/admin/products', { replace: true, state: { updatedName: saved.name } });
     } finally { endOperation(); }
   }
@@ -90,13 +92,15 @@ export function ProductEditPage() {
 
   const categoryActive = snapshot ? categories.data?.find((category) => category.id === snapshot.categoryId)?.active : undefined;
 
-  return <Box sx={{ maxWidth: 760, mx: 'auto', py: { xs: 4, md: 6 } }}>
+  return <Box sx={{ minWidth: 0 }}>
     <title>{pageTitle('Sửa sản phẩm | Quản trị')}</title>
     <Button component={Link} to="/admin/products" sx={{ mb: 2 }}>Về danh sách sản phẩm</Button>
     <Typography component="h1" variant="h3" sx={{ mb: 3 }}>{snapshot ? headings[snapshot.status] : 'Sửa sản phẩm'}</Typography>
-    {detail.isPending && <Typography role="status">Đang tải sản phẩm…</Typography>}
-    {detail.isError && <Stack spacing={2} sx={{ mb: 3 }}>
-      <Alert severity="error">{detail.error instanceof ApiError ? detail.error.message : 'Chưa tải được sản phẩm. Vui lòng thử lại.'}</Alert>
+    {(detail.isPending || (snapshot === null && detail.isFetching)) && <Typography role="status">Đang tải sản phẩm…</Typography>}
+    {detail.isError && <Stack spacing={2} sx={{ mb: 3, alignItems: 'flex-start' }}>
+      <Alert severity="error" sx={{ width: '100%' }}>
+        {detail.error instanceof ApiError ? detail.error.message : 'Chưa tải được sản phẩm. Vui lòng thử lại.'}
+      </Alert>
       <Button variant="outlined" disabled={detail.isFetching} onClick={() => { void detail.refetch(); }}>Tải lại sản phẩm</Button>
     </Stack>}
     {snapshot && <Stack spacing={2.5}>
@@ -104,8 +108,10 @@ export function ProductEditPage() {
         Khách đang xem sản phẩm này: thay đổi hiển thị ngay khi lưu. Đổi đường dẫn sẽ làm link cũ đã chia sẻ (ví dụ trên Instagram) không mở được nữa.
       </Alert>}
       {snapshot.status === 'HIDDEN' && <Alert severity="info">Sản phẩm đang ẩn: khách chưa thấy thay đổi cho tới khi xuất bản lại.</Alert>}
-      {categories.isError && <Stack spacing={2}>
-        <Alert severity="error">{categories.error instanceof ApiError ? categories.error.message : 'Chưa tải được danh mục. Vui lòng thử lại.'}</Alert>
+      {categories.isError && <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
+        <Alert severity="error" sx={{ width: '100%' }}>
+          {categories.error instanceof ApiError ? categories.error.message : 'Chưa tải được danh mục. Vui lòng thử lại.'}
+        </Alert>
         <Button variant="outlined" disabled={categories.isFetching} onClick={() => { void categories.refetch(); }}>Tải lại danh mục</Button>
       </Stack>}
       {categories.isPending && <Typography role="status">Đang tải danh mục…</Typography>}
@@ -115,18 +121,22 @@ export function ProductEditPage() {
         <Typography variant="body2" color="text.secondary">Tải dữ liệu mới sẽ thay toàn bộ nội dung đang nhập bằng bản mới nhất trên máy chủ.</Typography>
         {operation === 'reload' && <Typography role="status">Đang tải dữ liệu mới…</Typography>}
       </Stack>
-      <Paper square elevation={0} sx={{ p: { xs: 2.5, sm: 4 } }}>
-        <ProductStatusPanel key={revision} product={snapshot} categoryActive={categoryActive} unsaved={formDirty || imagesDirty}
-          disabled={operation !== null} onChange={changeStatus} />
-      </Paper>
-      <Paper square elevation={0} sx={{ p: { xs: 2.5, sm: 4 } }}>
-        <ProductImagesManager key={revision} productName={snapshot.name} images={snapshot.images} disabled={operation !== null}
-          onSave={saveImages} onDirtyChange={setImagesDirty} />
-      </Paper>
-      <Paper square elevation={0} sx={{ p: { xs: 2.5, sm: 4 } }}>
-        <ProductEditForm key={revision} product={snapshot} categories={categories.data ?? []} disabled={operation !== null}
-          onSubmit={save} onDirtyChange={setFormDirty} />
-      </Paper>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 7fr) minmax(0, 5fr)' }, alignItems: 'start', gap: 2.5 }}>
+        <Paper elevation={0} sx={{ p: { xs: 2.5, sm: 3.5 }, minWidth: 0 }}>
+          <ProductEditForm key={revision} product={snapshot} categories={categories.data ?? []} disabled={operation !== null}
+            onSubmit={save} onDirtyChange={setFormDirty} />
+        </Paper>
+        <Stack spacing={2.5} sx={{ minWidth: 0 }}>
+          <Paper elevation={0} sx={{ p: { xs: 2.5, sm: 3 }, minWidth: 0 }}>
+            <ProductStatusPanel key={revision} product={snapshot} categoryActive={categoryActive} unsaved={formDirty || imagesDirty}
+              disabled={operation !== null} onChange={changeStatus} />
+          </Paper>
+          <Paper elevation={0} sx={{ p: { xs: 2.5, sm: 3 }, minWidth: 0 }}>
+            <ProductImagesManager key={revision} productName={snapshot.name} images={snapshot.images} disabled={operation !== null}
+              onSave={saveImages} onDirtyChange={setImagesDirty} />
+          </Paper>
+        </Stack>
+      </Box>
     </Stack>}
   </Box>;
 }

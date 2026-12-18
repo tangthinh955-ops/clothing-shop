@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../../../app/App';
 import { authApi, type User } from '../../../auth/api/auth.api';
+import { inventoryKey } from '../../inventory/api/inventory.api';
 import * as client from '../../../../shared/api/client';
 
 const admin: User = { id: 'admin-product', email: 'product@example.test', name: 'Admin thử', role: 'ADMIN', emailVerified: true };
@@ -61,11 +62,13 @@ describe('edit a draft product', () => {
     expect(screen.getByLabelText('Đường dẫn sản phẩm')).toHaveValue('ao-cotton');
     expect(screen.getByLabelText('Danh mục')).toHaveValue(category.id);
     expect(screen.getByLabelText('Mô tả')).toHaveValue('Cotton mềm');
-    expect(screen.getByLabelText('SKU 1')).toHaveValue('COTTON-M');
-    expect(screen.getByLabelText('Size 1')).toHaveValue('M');
+    expect(screen.getByLabelText('Giá bán (VND)')).toHaveValue(250000);
     expect(screen.getByLabelText('Màu 1')).toHaveValue('đen');
-    expect(screen.getByLabelText('Giá 1 (VND)')).toHaveValue(250000);
-    expect(screen.getByLabelText('Bật biến thể 1')).toBeChecked();
+    expect(
+      within(screen.getByRole('group', { name: 'Chọn size cho màu 1' })).getByRole('button', { name: 'M' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(screen.getByRole('button', { name: 'Xem / sửa mã SKU (1 size)' }));
+    expect(screen.getByLabelText('SKU đen - M')).toHaveValue('COTTON-M');
     fireEvent.change(screen.getByLabelText('Tên sản phẩm'), { target: { value: expectedPatchBody.name } });
     fireEvent.change(screen.getByLabelText('Mô tả'), { target: { value: expectedPatchBody.description } });
     await userEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
@@ -104,8 +107,9 @@ describe('edit a draft product', () => {
     fireEvent.submit(form);
     expect(screen.getByRole('button', { name: 'Đang lưu…' })).toBeDisabled();
     expect(screen.getByLabelText('Tên sản phẩm')).toBeDisabled();
-    expect(screen.getByLabelText('Giá 1 (VND)')).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Thêm biến thể' })).toBeDisabled();
+    expect(screen.getByLabelText('Giá bán (VND)')).toBeDisabled();
+    expect(screen.getByLabelText('Màu 1')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Thêm màu khác' })).toBeDisabled();
     await waitFor(() => expect(spy.mock.calls.filter(([, options]) => options?.method === 'PATCH')).toHaveLength(1));
     await act(async () => { fail(new client.ApiError('NETWORK_ERROR', 'Không thể kết nối.', 0)); });
     expect(await screen.findByText('Không thể kết nối.')).toBeVisible();
@@ -343,6 +347,56 @@ describe('edit a draft product', () => {
     stubs.detail = detail;
     await userEvent.click(screen.getByRole('button', { name: 'Tải lại sản phẩm' }));
     expect(await screen.findByLabelText('Tên sản phẩm')).toHaveValue('Áo cotton');
+  });
+
+  it('shows saved stock with Inventory link, tracks dirty when adding a size with initialStock, and invalidates inventory cache on save', async () => {
+    const { spy, stubs } = stubApi();
+    stubs.detail = {
+      ...withImage,
+      variants: [
+        {
+          id: 'variant-test',
+          sku: 'COTTON-M',
+          size: 'M',
+          color: 'đen',
+          price: 250000,
+          active: true,
+          available: 4,
+          inventory: { onHand: 5, reserved: 1, version: 2 },
+        },
+      ],
+    };
+    const queryClient = renderPage();
+    queryClient.setQueryData([...inventoryKey, '', '', 1], { items: [], total: 0, page: 1, pageSize: 24 });
+
+    expect(await screen.findByText('Còn bán: 4')).toBeVisible();
+    expect(screen.getByText('(Thực có 5 · Đang giữ 1)')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Điều chỉnh kho COTTON-M' })).toHaveAttribute(
+      'href',
+      '/admin/inventory?variantId=variant-test',
+    );
+    expect(screen.getByRole('button', { name: 'Xuất bản' })).toBeEnabled();
+
+    const sizeGroup = screen.getByRole('group', { name: 'Chọn size cho màu 1' });
+    await userEvent.click(within(sizeGroup).getByRole('button', { name: 'L' }));
+    fireEvent.change(screen.getByLabelText('SL đen - L'), { target: { value: '8' } });
+    expect(screen.getByRole('button', { name: 'Xuất bản' })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+    expect(await screen.findByText('Đã cập nhật sản phẩm “Áo cotton”.')).toBeVisible();
+    const patch = spy.mock.calls.find(([, options]) => options?.method === 'PATCH');
+    expect(patch?.[1]?.body).toEqual({
+      name: 'Áo cotton',
+      slug: 'ao-cotton',
+      description: 'Cotton mềm',
+      categoryId: category.id,
+      expectedVersion: 3,
+      variants: [
+        { id: 'variant-test', sku: 'COTTON-M', size: 'M', color: 'đen', price: 250000, active: true },
+        { sku: 'AO-COTTON-DEN-L', size: 'L', color: 'đen', price: 250000, active: true, initialStock: 8 },
+      ],
+    });
+    expect(queryClient.getQueryState([...inventoryKey, '', '', 1])?.isInvalidated).toBe(true);
   });
 
   it.each([null, { ...admin, role: 'CUSTOMER' } satisfies User])('does not expose editing to a guest/customer', async (user) => {

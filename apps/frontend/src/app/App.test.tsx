@@ -18,6 +18,14 @@ function renderApp(path: string) {
   </QueryClientProvider>);
 }
 const customer: User = { id: 'test-user', name: 'Khách thử', email: 'router@example.test', role: 'CUSTOMER', emailVerified: true };
+const emptyDashboard = {
+  range: '7d', generatedAt: '2026-12-15T10:00:00.000Z',
+  summary: { deliveredRevenueVnd: 0, deliveredOrdersCount: 0, inProgressValueVnd: 0, inProgressOrdersCount: 0, cancelledOrdersCount: 0, totalOrdersCount: 0 },
+  attention: { pendingOrdersCount: 0, packingOrdersCount: 0, pendingCancellationRequestsCount: 0, lowStockVariantsCount: 0, outOfStockVariantsCount: 0 },
+  catalog: { publishedProductsCount: 0, draftProductsCount: 0, activeCategoriesCount: 0 },
+  revenueSeries: [{ date: '2026-12-15', deliveredRevenueVnd: 0, orderValueVnd: 0, ordersCount: 0 }],
+  recentOrders: [], lowStockItems: [],
+};
 
 describe('protected routes', () => {
   it('redirects an unauthenticated account request to login', async () => {
@@ -32,15 +40,17 @@ describe('protected routes', () => {
     renderApp('/admin');
     expect(await screen.findByRole('heading', { name: 'Tài khoản của bạn' })).toBeVisible();
     expect(screen.getByText(customer.email)).toBeVisible();
-    expect(screen.queryByRole('heading', { name: 'Quản trị cửa hàng' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Tổng quan' })).not.toBeInTheDocument();
   });
 
-  it('allows an administrator to reach the admin page', async () => {
+  it('renders the admin route inside the dedicated admin layout without storefront chrome', async () => {
     vi.spyOn(authApi, 'me').mockResolvedValue({ ...customer, role: 'ADMIN' });
-    vi.spyOn(apiClient, 'request').mockResolvedValue({ allowed: true });
+    vi.spyOn(apiClient, 'request').mockResolvedValue(emptyDashboard);
     renderApp('/admin');
-    expect(await screen.findByRole('heading', { name: 'Quản trị cửa hàng' })).toBeVisible();
-    expect(await screen.findByText('Chào bạn. Tài khoản quản trị đã sẵn sàng.')).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Tổng quan', level: 1 })).toBeVisible();
+    expect(screen.getByRole('navigation', { name: 'Điều hướng quản trị' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /giỏ hàng/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument();
   });
 });
 
@@ -48,11 +58,11 @@ describe('login and registration with an existing session', () => {
   it.each([
     { role: 'CUSTOMER', path: '/login', heading: 'Tài khoản của bạn' },
     { role: 'CUSTOMER', path: '/register', heading: 'Tài khoản của bạn' },
-    { role: 'ADMIN', path: '/login', heading: 'Quản trị cửa hàng' },
-    { role: 'ADMIN', path: '/register', heading: 'Quản trị cửa hàng' },
+    { role: 'ADMIN', path: '/login', heading: 'Tổng quan' },
+    { role: 'ADMIN', path: '/register', heading: 'Tổng quan' },
   ] as const)('redirects $role from $path', async ({ role, path, heading }) => {
     vi.spyOn(authApi, 'me').mockResolvedValue({ ...customer, role });
-    vi.spyOn(apiClient, 'request').mockResolvedValue({ allowed: true });
+    vi.spyOn(apiClient, 'request').mockResolvedValue(emptyDashboard);
     renderApp(path);
     expect(await screen.findByRole('heading', { name: heading })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Đăng nhập' })).not.toBeInTheDocument();
@@ -68,11 +78,11 @@ describe('login and registration with an existing session', () => {
     expect(await screen.findByRole('heading', { name: heading })).toBeVisible();
   });
 
-  it('does not advertise customer sign-up on the login page, since shoppers order without an account', async () => {
+  it('offers optional registration from the login page while keeping checkout account-free', async () => {
     vi.spyOn(authApi, 'me').mockResolvedValue(null);
     renderApp('/login');
     expect(await screen.findByRole('heading', { name: 'Chào bạn trở lại' })).toBeVisible();
-    expect(screen.queryByRole('link', { name: 'Đăng ký' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Đăng ký' })).toHaveAttribute('href', '/register');
     expect(screen.getByRole('link', { name: 'Quên mật khẩu?' })).toBeVisible();
   });
 

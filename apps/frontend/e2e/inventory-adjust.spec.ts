@@ -91,15 +91,21 @@ test('variantId filter shows one SKU and a +5 adjustment lands once', async ({ p
   await login(page, adminEmail);
   const sku = skuFor(0);
   await page.goto(`/admin/inventory?variantId=${variantId.get(sku)}`);
-  const list = page.getByRole('list', { name: 'Danh sách tồn kho' });
-  await expect(list.getByRole('listitem')).toHaveCount(1);
-  const row = list.getByRole('listitem', { name: sku, exact: true });
+  const table = page.getByRole('table', { name: 'Bảng tồn kho' });
+  await expect(table.locator('tbody tr')).toHaveCount(1);
+  const row = table.getByRole('row', { name: sku, exact: true });
   await expect(row).toBeVisible();
 
   await page.getByRole('button', { name: `Điều chỉnh ${sku}`, exact: true }).click();
-  await page.getByLabel('Số lượng thay đổi').fill('5');
-  await page.getByLabel('Lý do điều chỉnh').fill('Nhập kho e2e');
-  await page.getByRole('button', { name: 'Lưu điều chỉnh', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('Tồn thực có mới')).toHaveValue('12');
+  await dialog.getByRole('group', { name: 'Điều chỉnh nhanh' }).getByRole('button', { name: '+5', exact: true }).click();
+  await expect(dialog.getByLabel('Tồn thực có mới')).toHaveValue('17');
+  await expect(dialog.getByRole('status')).toContainText('Tăng +5');
+  await expect(dialog.getByRole('status')).toContainText('12 → 17');
+  await expect(dialog.getByRole('status')).toContainText('Còn bán: 15');
+  await dialog.getByLabel('Lý do điều chỉnh').fill('Nhập kho e2e');
+  await dialog.getByRole('button', { name: 'Lưu điều chỉnh', exact: true }).click();
   await expect(page.getByText('Khả dụng: 15', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Đóng', exact: true }).click();
   await expect(row.getByText('17', { exact: true })).toBeVisible();
@@ -113,6 +119,14 @@ test('variantId filter shows one SKU and a +5 adjustment lands once', async ({ p
     select: { delta: true, before: true, after: true, version: true, actor: { select: { name: true } } },
   });
   expect(movement).toMatchObject({ delta: 5, before: 12, after: 17, version: 1, actor: { name: 'Admin điều chỉnh thử' } });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('list', { name: 'Danh sách tồn kho' })).toBeVisible();
+  await page.getByRole('button', { name: `Điều chỉnh ${sku}`, exact: true }).click();
+  await expect(dialog).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await dialog.getByRole('button', { name: 'Hủy', exact: true }).click();
 });
 
 test('a lost response locks the form and resending the same key applies once', async ({ page }) => {
@@ -126,11 +140,11 @@ test('a lost response locks the form and resending the same key applies once', a
 
   await page.route('**/api/v1/admin/inventory/adjustments', (route) => route.abort('failed'), { times: 1 });
   await page.getByRole('button', { name: `Điều chỉnh ${sku}`, exact: true }).click();
-  await page.getByLabel('Số lượng thay đổi').fill('5');
+  await page.getByLabel('Tồn thực có mới').fill('17');
   await page.getByLabel('Lý do điều chỉnh').fill('Nhập kho e2e lần hai');
   await page.getByRole('button', { name: 'Lưu điều chỉnh', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Không thể kết nối');
-  await expect(page.getByLabel('Số lượng thay đổi')).toBeDisabled();
+  await expect(page.getByLabel('Tồn thực có mới')).toBeDisabled();
 
   await page.getByRole('button', { name: 'Gửi lại', exact: true }).click();
   await expect(page.getByText('Khả dụng: 15', { exact: true })).toBeVisible();
@@ -178,16 +192,68 @@ test('an export below the reserved amount is rejected 409 without changing stock
   await page.goto(`/admin/inventory?variantId=${variantId.get(sku)}`);
 
   await page.getByRole('button', { name: `Điều chỉnh ${sku}`, exact: true }).click();
-  await page.getByLabel('Số lượng thay đổi').fill('-11');
-  await page.getByLabel('Lý do điều chỉnh').fill('Xuất kho e2e quá giữ');
-  await page.getByRole('button', { name: 'Lưu điều chỉnh', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Tồn thực có mới').fill('1');
+  await expect(dialog.getByRole('status')).toContainText('Giảm 11');
+  await expect(dialog.getByRole('status')).toContainText('12 → 1');
+  await expect(dialog.getByRole('status')).toContainText('Lưu ý: nhỏ hơn lượng đang giữ (2)');
+  await dialog.getByLabel('Lý do điều chỉnh').fill('Xuất kho e2e quá giữ');
+  await dialog.getByRole('button', { name: 'Lưu điều chỉnh', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Tồn kho không được âm');
-  expect(page.getByRole('button', { name: 'Gửi lại', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Gửi lại', exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
   const { stock, movements } = await productSnapshot(sku);
   expect(stock).toMatchObject({ onHand: 12, reserved: 2, version: 0 });
   expect(movements).toBe(0);
+});
+
+test('stepper, quick adjustments, and reason chips compute expected deltas end-to-end', async ({ page }) => {
+  test.setTimeout(60000);
+  await login(page, adminEmail);
+  const sku = skuFor(4);
+  await seedVariantStock(sku, { onHand: 12, reserved: 2, version: 0 });
+  await page.goto(`/admin/inventory?variantId=${variantId.get(sku)}`);
+  const row = page.getByRole('row', { name: sku, exact: true });
+  await expect(row).toBeVisible();
+
+  await page.getByRole('button', { name: `Điều chỉnh ${sku}`, exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  const quickAdjust = dialog.getByRole('group', { name: 'Điều chỉnh nhanh' });
+  const quickReason = dialog.getByRole('group', { name: 'Chọn nhanh lý do' });
+  await expect(dialog.getByLabel('Tồn thực có mới')).toHaveValue('12');
+  await expect(quickAdjust.getByRole('button', { name: 'Về 0', exact: true })).toBeDisabled();
+  await quickAdjust.getByRole('button', { name: '-5', exact: true }).click();
+  const increment = dialog.getByRole('button', { name: 'Tăng 1', exact: true });
+  await increment.click();
+  await increment.click();
+  await expect(dialog.getByLabel('Tồn thực có mới')).toHaveValue('9');
+  await expect(dialog.getByRole('status')).toContainText('Giảm 3');
+  await expect(dialog.getByRole('status')).toContainText('12 → 9');
+  await quickReason.getByRole('button', { name: 'Hàng lỗi / hỏng', exact: true }).click();
+  await expect(dialog.getByLabel('Lý do điều chỉnh')).toHaveValue('Hàng lỗi / hỏng');
+  await dialog.getByRole('button', { name: 'Lưu điều chỉnh', exact: true }).click();
+  await expect(page.getByText('Khả dụng: 7', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Đóng', exact: true }).click();
+  await expect(row.getByText('9', { exact: true })).toBeVisible();
+  await expect(row.getByText('7', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: `Điều chỉnh ${sku}`, exact: true }).click();
+  await expect(dialog.getByLabel('Tồn thực có mới')).toHaveValue('9');
+  await dialog.getByLabel('Tồn thực có mới').fill('15');
+  await expect(dialog.getByRole('status')).toContainText('Tăng +6');
+  await expect(dialog.getByRole('status')).toContainText('9 → 15');
+  await quickReason.getByRole('button', { name: 'Nhập hàng mới', exact: true }).click();
+  await expect(dialog.getByLabel('Lý do điều chỉnh')).toHaveValue('Nhập hàng mới');
+  await dialog.getByRole('button', { name: 'Lưu điều chỉnh', exact: true }).click();
+  await expect(page.getByText('Khả dụng: 13', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Đóng', exact: true }).click();
+  await expect(row.getByText('15', { exact: true })).toBeVisible();
+  await expect(row.getByText('13', { exact: true })).toBeVisible();
+
+  const { stock, movements } = await productSnapshot(sku);
+  expect(stock).toMatchObject({ onHand: 15, reserved: 2, version: 2 });
+  expect(movements).toBe(2);
 });
 
 test('CUSTOMER cannot adjust stock through the API', async ({ page }) => {

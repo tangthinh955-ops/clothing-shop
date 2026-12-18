@@ -46,9 +46,12 @@ test('admin publishes actual product/image/stock; public filters/detail/mobile a
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await expect(page).toHaveURL(/\/admin$/);
   await page.getByRole('link', { name: 'Danh mục', exact: true }).click();
-  await page.getByLabel('Tên danh mục', { exact: true }).fill('Bộ sưu tập thử');
-  await page.getByLabel('Đường dẫn danh mục').fill(slug);
   await page.getByRole('button', { name: 'Thêm danh mục', exact: true }).click();
+  const createDialog = page.getByRole('dialog', { name: 'Thêm danh mục mới', exact: true });
+  await createDialog.getByLabel('Tên danh mục', { exact: true }).fill('Bộ sưu tập thử');
+  await createDialog.getByLabel('Đường dẫn danh mục').fill(slug);
+  await createDialog.getByRole('button', { name: 'Lưu danh mục', exact: true }).click();
+  await expect(createDialog).toHaveCount(0);
   await expect(page.getByRole('alert')).toContainText('Đã lưu danh mục');
   const category = await db.category.findUniqueOrThrow({ where: { slug } });
   await page.goto('/admin/products');
@@ -56,9 +59,10 @@ test('admin publishes actual product/image/stock; public filters/detail/mobile a
   await page.getByLabel('Tên sản phẩm', { exact: true }).fill('Áo cotton trình duyệt');
   await page.getByLabel('Đường dẫn sản phẩm').fill(slug);
   await page.getByLabel('Danh mục', { exact: true }).selectOption(category.id);
-  await page.getByLabel('SKU 1', { exact: true }).fill(`BROWSER-${randomUUID()}`);
+  await page.getByLabel('Giá bán (VND)', { exact: true }).fill('250000');
   await page.getByLabel('Màu 1', { exact: true }).fill('Đen');
-  await page.getByLabel('Giá 1 (VND)', { exact: true }).fill('250000');
+  await page.getByRole('button', { name: /^Xem \/ sửa mã SKU/ }).click();
+  await page.getByLabel('SKU Đen - M', { exact: true }).fill(`BROWSER-${randomUUID()}`);
   await page.getByRole('button', { name: 'Lưu sản phẩm', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/products$/);
   await expect(page.getByRole('alert')).toContainText('Đã tạo sản phẩm nháp');
@@ -72,7 +76,7 @@ test('admin publishes actual product/image/stock; public filters/detail/mobile a
   const variant = await db.variant.findFirstOrThrow({ where: { product: { slug } } });
   await page.goto(`/admin/inventory?variantId=${variant.id}`);
   await page.getByRole('button', { name: `Điều chỉnh ${variant.sku}`, exact: true }).click();
-  await page.getByLabel('Số lượng thay đổi').fill('10');
+  await page.getByLabel('Tồn thực có mới').fill('10');
   await page.getByLabel('Lý do điều chỉnh').fill('Nhập hàng thử trên browser');
   await page.getByRole('button', { name: 'Lưu điều chỉnh', exact: true }).click();
   await expect(page.getByText('Khả dụng: 10', { exact: true })).toBeVisible();

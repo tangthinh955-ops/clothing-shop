@@ -41,8 +41,12 @@ describe('admin inventory list', () => {
     const request = vi.spyOn(client, 'request').mockResolvedValue(result);
     renderPage();
     expect(await screen.findByRole('heading', { name: 'Kho' })).toBeVisible();
-    const row = await screen.findByRole('listitem', { name: stock.sku });
-    for (const text of ['Áo cotton', 'M · đen', 'Tồn thực có', '12', 'Đang giữ', '2', 'Còn bán', '10']) {
+    const table = await screen.findByRole('table', { name: 'Bảng tồn kho' });
+    for (const header of ['Sản phẩm / SKU', 'Tồn thực có', 'Đang giữ', 'Còn bán', 'Thao tác']) {
+      expect(within(table).getByRole('columnheader', { name: header })).toBeVisible();
+    }
+    const row = within(table).getByRole('row', { name: stock.sku });
+    for (const text of ['Áo cotton', stock.sku, 'M · đen', '12', '2', '10']) {
       expect(within(row).getByText(text, { exact: true })).toBeVisible();
     }
     expect(request).toHaveBeenCalledWith('/admin/inventory?page=1&pageSize=24');
@@ -54,14 +58,14 @@ describe('admin inventory list', () => {
     renderPage();
     expect(await screen.findByText('Đang tải tồn kho…')).toHaveAttribute('role', 'status');
     await act(async () => { finish(result); });
-    expect(await screen.findByRole('listitem', { name: stock.sku })).toBeVisible();
+    expect(await screen.findByRole('row', { name: stock.sku })).toBeVisible();
   });
 
   it('reads q/page from URL, encodes the search and preserves filters during pagination', async () => {
     const request = vi.spyOn(client, 'request').mockResolvedValue({ ...result, total: 49, page: 2 });
     renderPage('/admin/inventory?q=%C3%81o%20%26%20M&page=2&source=trial');
     expect(await screen.findByLabelText('Tìm theo SKU hoặc tên sản phẩm')).toHaveValue('Áo & M');
-    await screen.findByRole('listitem', { name: stock.sku });
+    await screen.findByRole('row', { name: stock.sku });
     expect(request).toHaveBeenCalledWith('/admin/inventory?q=%C3%81o+%26+M&page=2&pageSize=24');
     await userEvent.click(screen.getByRole('button', { name: 'Trang 3' }));
     await waitFor(() => expect(request).toHaveBeenCalledWith('/admin/inventory?q=%C3%81o+%26+M&page=3&pageSize=24'));
@@ -73,7 +77,7 @@ describe('admin inventory list', () => {
     const request = vi.spyOn(client, 'request').mockResolvedValue({ ...result, total: 49 });
     renderPage('/admin/inventory?q=old&page=2');
     const field = await screen.findByLabelText('Tìm theo SKU hoặc tên sản phẩm');
-    await screen.findByRole('listitem', { name: stock.sku });
+    await screen.findByRole('row', { name: stock.sku });
     await userEvent.clear(field);
     await userEvent.type(field, '  AO-M  ');
     expect(request).toHaveBeenCalledTimes(1);
@@ -109,7 +113,7 @@ describe('admin inventory list', () => {
     renderPage('/admin/inventory?page=5');
     expect(await screen.findByText('Trang này không có SKU.')).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: 'Về trang đầu' }));
-    expect(await screen.findByRole('listitem', { name: stock.sku })).toBeVisible();
+    expect(await screen.findByRole('row', { name: stock.sku })).toBeVisible();
     expect(request).toHaveBeenLastCalledWith('/admin/inventory?page=1&pageSize=24');
   });
 
@@ -119,7 +123,7 @@ describe('admin inventory list', () => {
     renderPage();
     expect(await screen.findByRole('alert')).toHaveTextContent('Mất kết nối kho.');
     await userEvent.click(screen.getByRole('button', { name: 'Tải lại tồn kho' }));
-    expect(await screen.findByRole('listitem', { name: stock.sku })).toBeVisible();
+    expect(await screen.findByRole('row', { name: stock.sku })).toBeVisible();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
@@ -127,10 +131,10 @@ describe('admin inventory list', () => {
     vi.spyOn(client, 'request').mockResolvedValueOnce(result)
       .mockRejectedValueOnce(new client.ApiError('NETWORK_ERROR', 'Không cập nhật được kho.', 0));
     const cache = renderPage();
-    await screen.findByRole('listitem', { name: stock.sku });
+    await screen.findByRole('row', { name: stock.sku });
     await act(async () => { await cache.invalidateQueries({ queryKey: ['admin-inventory'] }); });
     expect(await screen.findByRole('alert')).toHaveTextContent('Không cập nhật được kho.');
-    expect(screen.getByRole('listitem', { name: stock.sku })).toBeVisible();
+    expect(screen.getByRole('row', { name: stock.sku })).toBeVisible();
   });
 
   it.each(['abc', '0', '-1', '1.5', '100001'])('does not request invalid page %s', async (page) => {
@@ -139,7 +143,7 @@ describe('admin inventory list', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Số trang không hợp lệ.');
     expect(request).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Về trang đầu' }));
-    expect(await screen.findByRole('listitem', { name: stock.sku })).toBeVisible();
+    expect(await screen.findByRole('row', { name: stock.sku })).toBeVisible();
   });
 
   it('rejects an overlong URL search without sending it to the API', async () => {
@@ -148,13 +152,20 @@ describe('admin inventory list', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Từ khóa tối đa 80 ký tự.');
     expect(request).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Xóa tìm kiếm' }));
-    expect(await screen.findByRole('listitem', { name: stock.sku })).toBeVisible();
+    expect(await screen.findByRole('row', { name: stock.sku })).toBeVisible();
   });
 
   it('links inventory from the admin dashboard', async () => {
-    vi.spyOn(client, 'request').mockResolvedValue({ allowed: true });
+    vi.spyOn(client, 'request').mockResolvedValue({
+      range: '7d', generatedAt: '2026-12-15T10:00:00.000Z',
+      summary: { deliveredRevenueVnd: 0, deliveredOrdersCount: 0, inProgressValueVnd: 0, inProgressOrdersCount: 0, cancelledOrdersCount: 0, totalOrdersCount: 0 },
+      attention: { pendingOrdersCount: 0, packingOrdersCount: 0, pendingCancellationRequestsCount: 0, lowStockVariantsCount: 0, outOfStockVariantsCount: 0 },
+      catalog: { publishedProductsCount: 0, draftProductsCount: 0, activeCategoriesCount: 0 },
+      revenueSeries: [{ date: '2026-12-15', deliveredRevenueVnd: 0, orderValueVnd: 0, ordersCount: 0 }],
+      recentOrders: [], lowStockItems: [],
+    });
     renderPage('/admin');
-    expect(await screen.findByRole('link', { name: 'Kho' })).toHaveAttribute('href', '/admin/inventory');
+    expect(await screen.findByRole('link', { name: 'Tồn kho' })).toHaveAttribute('href', '/admin/inventory');
   });
 
   it.each([null, { ...admin, role: 'CUSTOMER' } satisfies User])('protects inventory for guests and customers', async (user) => {
@@ -171,7 +182,7 @@ describe('inventory variant filter and adjustment flow', () => {
   it('filters the list to the variantId on the URL and keeps the filter while searching', async () => {
     const request = vi.spyOn(client, 'request').mockResolvedValue(result);
     renderPage(`/admin/inventory?variantId=${variantIdFixture}`);
-    await screen.findByRole('listitem', { name: stock.sku });
+    await screen.findByRole('row', { name: stock.sku });
     expect(request).toHaveBeenCalledWith(`/admin/inventory?variantId=${variantIdFixture}&page=1&pageSize=24`);
     await userEvent.type(await screen.findByLabelText('Tìm theo SKU hoặc tên sản phẩm'), 'Áo');
     await userEvent.keyboard('{Enter}');
@@ -186,7 +197,7 @@ describe('inventory variant filter and adjustment flow', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Lọc biến thể không hợp lệ.');
     expect(request).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Xóa lọc sản phẩm' }));
-    expect(await screen.findByRole('listitem', { name: stock.sku })).toBeVisible();
+    expect(await screen.findByRole('row', { name: stock.sku })).toBeVisible();
     expect(request).toHaveBeenCalledWith('/admin/inventory?page=1&pageSize=24');
     expect(screen.getByTestId('url')).not.toHaveTextContent('variantId');
   });
@@ -198,7 +209,9 @@ describe('inventory variant filter and adjustment flow', () => {
     });
     renderPage(`/admin/inventory?variantId=${variantIdFixture}`);
     await userEvent.click(await screen.findByRole('button', { name: `Điều chỉnh ${stock.sku}` }));
-    await userEvent.type(await screen.findByLabelText('Số lượng thay đổi'), '5');
+    const targetField = await screen.findByLabelText('Tồn thực có mới');
+    await userEvent.clear(targetField);
+    await userEvent.type(targetField, '17');
     await userEvent.type(await screen.findByLabelText('Lý do điều chỉnh'), 'Nhập hàng thử');
     await userEvent.click(screen.getByRole('button', { name: 'Lưu điều chỉnh' }));
     expect(await screen.findByText('Khả dụng: 15', { exact: true })).toBeVisible();
@@ -207,7 +220,7 @@ describe('inventory variant filter and adjustment flow', () => {
         idempotencyKey: expect.stringMatching(/^[A-Za-z0-9_-]{16,120}$/) }));
     expect(request).toHaveBeenCalledTimes(2);
     await userEvent.click(screen.getByRole('button', { name: 'Đóng' }));
-    const row = screen.getByRole('listitem', { name: stock.sku });
+    const row = screen.getByRole('row', { name: stock.sku });
     expect(within(row).getByText('17', { exact: true })).toBeVisible();
     expect(within(row).getByText('15', { exact: true })).toBeVisible();
   });
@@ -221,17 +234,19 @@ describe('inventory variant filter and adjustment flow', () => {
     });
     renderPage(`/admin/inventory?variantId=${variantIdFixture}`);
     await userEvent.click(await screen.findByRole('button', { name: `Điều chỉnh ${stock.sku}` }));
-    await userEvent.type(await screen.findByLabelText('Số lượng thay đổi'), '5');
+    const targetField = await screen.findByLabelText('Tồn thực có mới');
+    await userEvent.clear(targetField);
+    await userEvent.type(targetField, '17');
     await userEvent.type(await screen.findByLabelText('Lý do điều chỉnh'), 'Nhập hàng thử');
     await userEvent.click(screen.getByRole('button', { name: 'Lưu điều chỉnh' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Không thể kết nối.');
-    expect(screen.getByLabelText('Số lượng thay đổi')).toBeDisabled();
+    expect(screen.getByLabelText('Tồn thực có mới')).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: 'Đóng và tải lại tồn' }));
-    expect(await screen.findByRole('listitem', { name: stock.sku })).toBeVisible();
+    expect(await screen.findByRole('row', { name: stock.sku })).toBeVisible();
     expect(request.mock.calls.map(([path]) => path)).toEqual(
       [`/admin/inventory?variantId=${variantIdFixture}&page=1&pageSize=24`, '/admin/inventory/adjustments',
         `/admin/inventory?variantId=${variantIdFixture}&page=1&pageSize=24`]);
-    expect(screen.queryByLabelText('Số lượng thay đổi')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Tồn thực có mới')).not.toBeInTheDocument();
   });
 });
 

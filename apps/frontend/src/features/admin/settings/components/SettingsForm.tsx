@@ -1,6 +1,6 @@
 import {
   Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle,
-  Stack, TextField, Typography,
+  Paper, Stack, TextField, Typography,
 } from '@mui/material';
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { ApiError } from '../../../../shared/api/client';
@@ -143,48 +143,68 @@ export function SettingsForm({ snapshot, onSave, onDiscardReload, disabled = fal
   const locked = busyNow || outcome.kind === 'unconfirmed' || outcome.kind === 'conflict';
 
   return <Box component="form" noValidate onSubmit={submit}>
-    <Stack spacing={2}>
-      <Typography component="h2" variant="h5">Bán hàng</Typography>
-      <TextField label="Phí giao hàng" name="shippingFeeVnd" value={draft.shippingFeeVnd} disabled={locked}
-        onChange={patch('shippingFeeVnd')} error={Boolean(fieldErrors.shippingFeeVnd)}
-        helperText={fieldErrors.shippingFeeVnd ?? 'VNĐ, từ 0 đến 100.000.000. Áp dụng cho đơn mới.'}
-        slotProps={{ htmlInput: { inputMode: 'numeric' as const, maxLength: 9 } }} />
-      <TextField label="Hạn chuyển khoản" name="bankDeadlineMinutes" value={draft.bankDeadlineMinutes} disabled={locked}
-        onChange={patch('bankDeadlineMinutes')} error={Boolean(fieldErrors.bankDeadlineMinutes)}
-        helperText={fieldErrors.bankDeadlineMinutes ?? 'Phút, từ 15 đến 2880 (tối đa 48 giờ). Áp dụng cho đơn mới.'}
-        slotProps={{ htmlInput: { inputMode: 'numeric' as const, maxLength: 4 } }} />
-      <TextField label="Tên ngân hàng" name="bankName" value={draft.bankName} disabled={locked}
-        onChange={patch('bankName')} error={Boolean(fieldErrors.bankName)}
-        helperText={fieldErrors.bankName ?? 'Tối đa 120 ký tự. Để trống cả 4 trường ngân hàng nếu không dùng chuyển khoản.'}
-        slotProps={{ htmlInput: { maxLength: 120 } }} />
-      <TextField label="Mã BIN" name="bankBin" value={draft.bankBin} disabled={locked}
-        onChange={patch('bankBin')} error={Boolean(fieldErrors.bankBin)}
-        helperText={fieldErrors.bankBin ?? '6 chữ số, ví dụ 970422.'}
-        slotProps={{ htmlInput: { inputMode: 'numeric' as const, maxLength: 6 } }} />
-      <TextField label="Số tài khoản" name="bankAccountNumber" value={draft.bankAccountNumber} disabled={locked}
-        onChange={patch('bankAccountNumber')} error={Boolean(fieldErrors.bankAccountNumber)}
-        helperText={fieldErrors.bankAccountNumber ?? 'Chỉ chữ số, tối đa 32 ký tự. Số 0 đầu vẫn được giữ.'}
-        slotProps={{ htmlInput: { inputMode: 'numeric' as const, maxLength: 32 } }} />
-      <TextField label="Tên chủ tài khoản" name="bankAccountName" value={draft.bankAccountName} disabled={locked}
-        onChange={patch('bankAccountName')} error={Boolean(fieldErrors.bankAccountName)}
-        helperText={fieldErrors.bankAccountName ?? 'In hoa theo tài khoản ngân hàng, tối đa 120 ký tự.'}
-        slotProps={{ htmlInput: { maxLength: 120 } }} />
-      {pending && <Typography role="status">Đang lưu cài đặt…</Typography>}
-      {outcome.kind === 'conflict' && <Alert severity="error">{outcome.message}</Alert>}
-      {outcome.kind === 'unconfirmed' && <Alert severity="error">
-        {outcome.message} Không rõ máy chủ đã lưu cài đặt chưa — không sửa nội dung, hãy gửi lại đúng phần cũ hoặc tải cấu hình mới.
-      </Alert>}
-      {outcome.kind === 'rejected' && <Alert severity="error">{outcome.message}</Alert>}
-      {outcome.kind === 'saved' && <Alert severity="success">Đã lưu cài đặt. Cấu hình mới áp dụng cho các đơn mới.</Alert>}
-      <Typography variant="body2" color="text.secondary">
-        Cấu hình mới áp dụng cho các đơn mới; báo giá và đơn hàng đã tạo giữ nguyên theo cấu hình tại thời điểm tạo (phiên bản {baseline.version}).
-      </Typography>
-      <Stack direction="row" useFlexGap sx={{ gap: 1.5, flexWrap: 'wrap' }}>
-        {(outcome.kind === 'editing' || outcome.kind === 'saved' || outcome.kind === 'rejected') &&
-          <Button type="submit" variant="contained" disabled={busyNow}>Lưu cài đặt</Button>}
-        {outcome.kind === 'unconfirmed' && <Button variant="contained" disabled={busyNow} onClick={resend}>Gửi lại</Button>}
-        <Button variant="outlined" disabled={busyNow} onClick={() => setConfirmingReload(true)}>Tải cấu hình mới</Button>
-      </Stack>
+    <Stack spacing={2.5}>
+      <Paper elevation={0} sx={{ p: { xs: 2.5, sm: 3 }, minWidth: 0 }}>
+        <Typography component="h2" variant="h5" sx={{ mb: 2 }}>Vận chuyển & thanh toán</Typography>
+        <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'minmax(0, 1fr) minmax(0, 1fr)' } }}>
+          <TextField label="Phí giao hàng" name="shippingFeeVnd" value={draft.shippingFeeVnd} disabled={locked}
+            onChange={patch('shippingFeeVnd')} error={Boolean(fieldErrors.shippingFeeVnd)}
+            helperText={fieldErrors.shippingFeeVnd ?? 'VNĐ, từ 0 đến 100.000.000. Áp dụng cho đơn mới.'}
+            slotProps={{ htmlInput: { inputMode: 'numeric' as const, maxLength: 9 } }} />
+          <TextField label="Hạn chuyển khoản" name="bankDeadlineMinutes" value={draft.bankDeadlineMinutes} disabled={locked}
+            onChange={patch('bankDeadlineMinutes')} error={Boolean(fieldErrors.bankDeadlineMinutes)}
+            helperText={fieldErrors.bankDeadlineMinutes ?? 'Phút, từ 15 đến 2880 (tối đa 48 giờ). Áp dụng cho đơn mới.'}
+            slotProps={{ htmlInput: { inputMode: 'numeric' as const, maxLength: 4 } }} />
+        </Box>
+      </Paper>
+
+      <Paper elevation={0} sx={{ p: { xs: 2.5, sm: 3 }, minWidth: 0 }}>
+        <Stack spacing={0.5} sx={{ mb: 2 }}>
+          <Typography component="h2" variant="h5">Tài khoản nhận chuyển khoản (VietQR)</Typography>
+          <Typography variant="body2" color="text.secondary">
+            Điền đầy đủ cả 4 trường ngân hàng để bật thanh toán VietQR, hoặc để trống toàn bộ nếu không dùng chuyển khoản.
+          </Typography>
+        </Stack>
+        <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'minmax(0, 1fr) minmax(0, 1fr)' } }}>
+          <TextField label="Tên ngân hàng" name="bankName" value={draft.bankName} disabled={locked}
+            onChange={patch('bankName')} error={Boolean(fieldErrors.bankName)}
+            helperText={fieldErrors.bankName ?? 'Tối đa 120 ký tự. Để trống cả 4 trường ngân hàng nếu không dùng chuyển khoản.'}
+            slotProps={{ htmlInput: { maxLength: 120 } }} />
+          <TextField label="Mã BIN" name="bankBin" value={draft.bankBin} disabled={locked}
+            onChange={patch('bankBin')} error={Boolean(fieldErrors.bankBin)}
+            helperText={fieldErrors.bankBin ?? '6 chữ số, ví dụ 970422.'}
+            slotProps={{ htmlInput: { inputMode: 'numeric' as const, maxLength: 6 } }} />
+          <TextField label="Số tài khoản" name="bankAccountNumber" value={draft.bankAccountNumber} disabled={locked}
+            onChange={patch('bankAccountNumber')} error={Boolean(fieldErrors.bankAccountNumber)}
+            helperText={fieldErrors.bankAccountNumber ?? 'Chỉ chữ số, tối đa 32 ký tự. Số 0 đầu vẫn được giữ.'}
+            slotProps={{ htmlInput: { inputMode: 'numeric' as const, maxLength: 32 } }} />
+          <TextField label="Tên chủ tài khoản" name="bankAccountName" value={draft.bankAccountName} disabled={locked}
+            onChange={patch('bankAccountName')} error={Boolean(fieldErrors.bankAccountName)}
+            helperText={fieldErrors.bankAccountName ?? 'In hoa theo tài khoản ngân hàng, tối đa 120 ký tự.'}
+            slotProps={{ htmlInput: { maxLength: 120 } }} />
+        </Box>
+      </Paper>
+
+      <Paper elevation={0} sx={{ p: { xs: 2.5, sm: 3 }, minWidth: 0 }}>
+        <Stack spacing={2}>
+          <Typography variant="body2" color="text.secondary">
+            Cấu hình mới áp dụng cho các đơn mới; báo giá và đơn hàng đã tạo giữ nguyên theo cấu hình tại thời điểm tạo (phiên bản {baseline.version}).
+          </Typography>
+          {pending && <Typography role="status">Đang lưu cài đặt…</Typography>}
+          {outcome.kind === 'conflict' && <Alert severity="error">{outcome.message}</Alert>}
+          {outcome.kind === 'unconfirmed' && <Alert severity="error">
+            {outcome.message} Không rõ máy chủ đã lưu cài đặt chưa — không sửa nội dung, hãy gửi lại đúng phần cũ hoặc tải cấu hình mới.
+          </Alert>}
+          {outcome.kind === 'rejected' && <Alert severity="error">{outcome.message}</Alert>}
+          {outcome.kind === 'saved' && <Alert severity="success">Đã lưu cài đặt. Cấu hình mới áp dụng cho các đơn mới.</Alert>}
+          <Stack direction="row" useFlexGap sx={{ gap: 1.5, flexWrap: 'wrap' }}>
+            {(outcome.kind === 'editing' || outcome.kind === 'saved' || outcome.kind === 'rejected') &&
+              <Button type="submit" variant="contained" disabled={busyNow}>Lưu cài đặt</Button>}
+            {outcome.kind === 'unconfirmed' && <Button variant="contained" disabled={busyNow} onClick={resend}>Gửi lại</Button>}
+            <Button variant="outlined" disabled={busyNow} onClick={() => setConfirmingReload(true)}>Tải cấu hình mới</Button>
+          </Stack>
+        </Stack>
+      </Paper>
     </Stack>
     <Dialog open={confirmingReload} onClose={() => setConfirmingReload(false)} fullWidth maxWidth="xs"
       aria-labelledby="reload-settings-title">
