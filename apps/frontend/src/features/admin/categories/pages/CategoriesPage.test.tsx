@@ -13,7 +13,6 @@ const category = { id: 'category-test', name: 'Áo thun', slug: 'ao-thun', activ
 afterEach(() => vi.restoreAllMocks());
 
 function renderPage(user: User | null = admin) {
-  // The store header loads category links on every page; these tests are not about them.
   vi.spyOn(catalogApi, 'categories').mockResolvedValue([]);
   vi.spyOn(authApi, 'me').mockResolvedValue(user);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
@@ -23,13 +22,13 @@ function renderPage(user: User | null = admin) {
   return queryClient;
 }
 
-async function fillForm() {
-  await userEvent.type(screen.getByLabelText('Tên danh mục'), category.name);
-  await userEvent.type(screen.getByLabelText('Đường dẫn danh mục'), category.slug);
+async function openCreateDialog() {
+  await userEvent.click(await screen.findByRole('button', { name: 'Thêm danh mục' }));
+  return within(screen.getByRole('dialog', { name: 'Thêm danh mục mới' }));
 }
 
-describe('admin category list and creation', () => {
-  it('shows loading, empty state, creates a category and refreshes the list', async () => {
+describe('admin category table, search and creation dialog (AD.3)', () => {
+  it('shows loading, empty state, auto-fills slug from name in create dialog, saves and refreshes table', async () => {
     let finishList: (value: unknown) => void = () => { throw new Error('List not started'); };
     const request = vi.spyOn(client, 'request')
       .mockImplementationOnce(() => new Promise((resolve) => { finishList = resolve; }))
@@ -39,17 +38,21 @@ describe('admin category list and creation', () => {
     expect(await screen.findByText('Đang tải danh mục…')).toBeVisible();
     await act(async () => { finishList([]); });
     expect(await screen.findByText('Chưa có danh mục nào. Hãy thêm danh mục đầu tiên.')).toBeVisible();
-    await fillForm();
-    await userEvent.click(screen.getByRole('button', { name: 'Thêm danh mục' }));
+
+    const dialog = await openCreateDialog();
+    await userEvent.type(dialog.getByLabelText('Tên danh mục'), category.name);
+    expect(dialog.getByLabelText('Đường dẫn danh mục')).toHaveValue('ao-thun');
+    await userEvent.click(dialog.getByRole('button', { name: 'Lưu danh mục' }));
+
     expect(await screen.findByText('Đã lưu danh mục “Áo thun”.')).toBeVisible();
     expect(await screen.findByRole('heading', { name: 'Áo thun' })).toBeVisible();
-    expect(screen.getByLabelText('Tên danh mục')).toHaveValue('');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(request).toHaveBeenCalledWith('/admin/categories', {
       method: 'POST', body: { name: 'Áo thun', slug: 'ao-thun', active: true },
     });
   });
 
-  it('offers retry after a failed list request', async () => {
+  it('offers retry after a failed list request and filters by search and status', async () => {
     vi.spyOn(client, 'request')
       .mockRejectedValueOnce(new client.ApiError('NETWORK_ERROR', 'Không thể kết nối. Vui lòng thử lại.', 0))
       .mockResolvedValueOnce([category, { ...category, id: 'inactive', name: 'Áo khoác', slug: 'ao-khoac', active: false }]);
@@ -57,26 +60,37 @@ describe('admin category list and creation', () => {
     expect(await screen.findByText('Không thể kết nối. Vui lòng thử lại.')).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: 'Tải lại danh mục' }));
     expect(await screen.findByRole('heading', { name: 'Áo thun' })).toBeVisible();
-    expect(screen.getByText('Đang bật')).toBeVisible();
-    expect(screen.getByText('Đang tắt')).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Áo khoác' })).toBeVisible();
+
+    await userEvent.click(screen.getByRole('button', { name: /^Đang tắt/ }));
+    expect(screen.queryByRole('heading', { name: 'Áo thun' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Áo khoác' })).toBeVisible();
+
+    await userEvent.click(screen.getByRole('button', { name: /^Tất cả/ }));
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Tìm danh mục' }), 'ao-thun');
+    expect(screen.getByRole('heading', { name: 'Áo thun' })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Áo khoác' })).not.toBeInTheDocument();
   });
 
-  it('keeps form values after a duplicate slug and allows correction', async () => {
+  it('keeps form values after a duplicate slug and stops overwriting slug once manually edited', async () => {
     const request = vi.spyOn(client, 'request').mockResolvedValueOnce([category])
       .mockRejectedValueOnce(new client.ApiError('CONFLICT', 'Đường dẫn danh mục đã được sử dụng.', 409))
       .mockResolvedValueOnce({ ...category, id: 'new', slug: 'ao-thun-moi', active: false })
       .mockResolvedValueOnce([category, { ...category, id: 'new', slug: 'ao-thun-moi', active: false }]);
     renderPage();
     await screen.findByRole('heading', { name: 'Danh mục sản phẩm' });
-    await fillForm();
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Bật danh mục khi tạo' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Thêm danh mục' }));
-    expect(await screen.findByText('Đường dẫn danh mục đã được sử dụng.')).toBeVisible();
-    expect(screen.getByLabelText('Tên danh mục')).toHaveValue(category.name);
-    expect(screen.getByLabelText('Đường dẫn danh mục')).toHaveValue(category.slug);
-    expect(screen.getByRole('checkbox')).not.toBeChecked();
-    await userEvent.type(screen.getByLabelText('Đường dẫn danh mục'), '-moi');
-    await userEvent.click(screen.getByRole('button', { name: 'Thêm danh mục' }));
+    const dialog = await openCreateDialog();
+    await userEvent.type(dialog.getByLabelText('Tên danh mục'), category.name);
+    await userEvent.click(dialog.getByRole('checkbox', { name: 'Bật danh mục khi tạo' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Lưu danh mục' }));
+
+    expect(await dialog.findByText('Đường dẫn danh mục đã được sử dụng.')).toBeVisible();
+    expect(dialog.getByLabelText('Tên danh mục')).toHaveValue(category.name);
+    expect(dialog.getByLabelText('Đường dẫn danh mục')).toHaveValue(category.slug);
+    expect(dialog.getByRole('checkbox')).not.toBeChecked();
+
+    await userEvent.type(dialog.getByLabelText('Đường dẫn danh mục'), '-moi');
+    await userEvent.click(dialog.getByRole('button', { name: 'Lưu danh mục' }));
     expect(await screen.findByText('Đã lưu danh mục “Áo thun”.')).toBeVisible();
     expect(request).toHaveBeenCalledWith('/admin/categories', {
       method: 'POST', body: { name: 'Áo thun', slug: 'ao-thun-moi', active: false },
@@ -90,33 +104,36 @@ describe('admin category list and creation', () => {
       .mockRejectedValueOnce(new client.ApiError('NETWORK_ERROR', 'Không thể kết nối. Vui lòng thử lại.', 0));
     renderPage();
     await screen.findByRole('heading', { name: 'Danh mục sản phẩm' });
-    await fillForm();
-    await userEvent.click(screen.getByRole('button', { name: 'Thêm danh mục' }));
-    expect(await screen.findByText('Đường dẫn không hợp lệ.')).toBeVisible();
-    expect(screen.getByLabelText('Đường dẫn danh mục')).toHaveAttribute('aria-invalid', 'true');
-    await userEvent.click(screen.getByRole('button', { name: 'Thêm danh mục' }));
-    expect(await screen.findByText('Không thể kết nối. Vui lòng thử lại.')).toBeVisible();
-    expect(screen.getByLabelText('Tên danh mục')).toHaveValue(category.name);
-    expect(screen.getByRole('button', { name: 'Thêm danh mục' })).toBeEnabled();
+    const dialog = await openCreateDialog();
+    await userEvent.type(dialog.getByLabelText('Tên danh mục'), category.name);
+    await userEvent.click(dialog.getByRole('button', { name: 'Lưu danh mục' }));
+    expect(await dialog.findByText('Đường dẫn không hợp lệ.')).toBeVisible();
+    expect(dialog.getByLabelText('Đường dẫn danh mục')).toHaveAttribute('aria-invalid', 'true');
+    await userEvent.click(dialog.getByRole('button', { name: 'Lưu danh mục' }));
+    expect(await dialog.findByText('Không thể kết nối. Vui lòng thử lại.')).toBeVisible();
+    expect(dialog.getByLabelText('Tên danh mục')).toHaveValue(category.name);
+    expect(dialog.getByRole('button', { name: 'Lưu danh mục' })).toBeEnabled();
   });
 
-  it('blocks same-tick duplicate submissions and locks input while saving', async () => {
+  it('blocks same-tick duplicate submissions and closing while saving a new category', async () => {
     let finishCreate: (value: unknown) => void = () => { throw new Error('Create not started'); };
     const request = vi.spyOn(client, 'request').mockResolvedValueOnce([])
       .mockImplementationOnce(() => new Promise((resolve) => { finishCreate = resolve; }))
       .mockResolvedValueOnce([category]);
     renderPage();
     await screen.findByRole('heading', { name: 'Danh mục sản phẩm' });
-    await fillForm();
-    const form = screen.getByRole('button', { name: 'Thêm danh mục' }).closest('form');
-    if (!form) throw new Error('Missing category form');
+    const dialog = await openCreateDialog();
+    await userEvent.type(dialog.getByLabelText('Tên danh mục'), category.name);
+    const form = dialog.getByRole('form', { name: 'Thêm danh mục' });
     fireEvent.submit(form);
     fireEvent.submit(form);
-    expect(screen.getByRole('button', { name: 'Đang lưu…' })).toBeDisabled();
-    expect(screen.getByLabelText('Tên danh mục')).toBeDisabled();
+    expect(dialog.getByRole('button', { name: 'Đang lưu…' })).toBeDisabled();
+    expect(dialog.getByLabelText('Tên danh mục')).toBeDisabled();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.getByRole('dialog')).toBeVisible();
     await waitFor(() => expect(request.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1));
     await act(async () => { finishCreate(category); });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Thêm danh mục' })).toBeEnabled());
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
   it.each([
@@ -159,16 +176,13 @@ describe('admin category editing', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
-  it('cancels without saving and preserves the separate creation form', async () => {
+  it('cancels editing without saving', async () => {
     const request = vi.spyOn(client, 'request').mockResolvedValue([category]);
     renderPage();
-    await screen.findByRole('button', { name: 'Sửa Áo thun' });
-    await userEvent.type(screen.getByLabelText('Tên danh mục'), 'Bản tạo đang nhập');
     const dialog = await openEdit();
     await userEvent.type(dialog.getByLabelText('Tên danh mục'), ' chưa lưu');
     await userEvent.click(dialog.getByRole('button', { name: 'Hủy' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(screen.getByLabelText('Tên danh mục')).toHaveValue('Bản tạo đang nhập');
     expect(request.mock.calls.filter(([, options]) => options?.method === 'PATCH')).toHaveLength(0);
   });
 

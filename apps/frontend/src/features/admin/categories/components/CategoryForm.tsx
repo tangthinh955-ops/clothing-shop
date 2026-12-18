@@ -1,6 +1,7 @@
 import { Alert, Box, Button, Checkbox, FormControlLabel, Stack, TextField } from '@mui/material';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ApiError } from '../../../../shared/api/client';
+import { slugifyVietnamese } from '../../shared/slugify';
 import type { CategoryInput } from '../api/categories.api';
 
 interface Props {
@@ -15,6 +16,7 @@ interface Props {
 export function CategoryForm({ onSubmit, mode = 'create', initialValues, disabled = false, onCancel, onPendingChange }: Props) {
   const [name, setName] = useState(initialValues?.name ?? '');
   const [slug, setSlug] = useState(initialValues?.slug ?? '');
+  const [slugTouched, setSlugTouched] = useState(mode === 'edit' || Boolean(initialValues?.slug));
   const [active, setActive] = useState(initialValues?.active ?? true);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -28,6 +30,18 @@ export function CategoryForm({ onSubmit, mode = 'create', initialValues, disable
   useEffect(() => {
     if (error) errorSummary.current?.focus();
   }, [error]);
+
+  function handleNameChange(nextName: string) {
+    setName(nextName);
+    if (mode === 'create' && !slugTouched) {
+      setSlug(slugifyVietnamese(nextName));
+    }
+  }
+
+  function handleSlugChange(nextSlug: string) {
+    setSlugTouched(true);
+    setSlug(nextSlug);
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -43,6 +57,7 @@ export function CategoryForm({ onSubmit, mode = 'create', initialValues, disable
       if (mode === 'create') {
         setName('');
         setSlug('');
+        setSlugTouched(false);
         setActive(true);
       }
     } catch (cause: unknown) {
@@ -66,18 +81,39 @@ export function CategoryForm({ onSubmit, mode = 'create', initialValues, disable
     onSubmit={(event) => { void submit(event); }}>
     <Stack spacing={2.5}>
       {error && <Alert severity="error" ref={errorSummary} tabIndex={-1}>{error}</Alert>}
-      <TextField id={`${formId}-name`} name="name" label="Tên danh mục" value={name} disabled={locked}
-        onChange={(event) => setName(event.target.value)} error={Boolean(fields['name'])} helperText={fields['name']}
-        slotProps={{ htmlInput: { required: true, minLength: 2, maxLength: 80 } }} />
-      <TextField id={`${formId}-slug`} name="slug" label="Đường dẫn danh mục" value={slug} disabled={locked}
-        onChange={(event) => setSlug(event.target.value)} error={Boolean(fields['slug'])}
-        helperText={fields['slug'] ?? 'Ví dụ: ao-thun. Dùng chữ thường không dấu, số và dấu gạch ngang.'}
-        slotProps={{ htmlInput: { required: true, maxLength: 120, pattern: '[a-z0-9]+(-[a-z0-9]+)*' } }} />
-      <FormControlLabel label={mode === 'edit' ? 'Bật danh mục' : 'Bật danh mục khi tạo'} control={<Checkbox name="active" checked={active}
-        disabled={locked} onChange={(event) => setActive(event.target.checked)} />} />
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-        <Button type="submit" variant="contained" disabled={locked} sx={{ flex: 1 }}>
-          {pending ? 'Đang lưu…' : mode === 'edit' ? 'Lưu thay đổi' : 'Thêm danh mục'}
+      <TextField
+        id={`${formId}-name`}
+        name="name"
+        label="Tên danh mục"
+        placeholder="Ví dụ: Áo thun, Quần tây…"
+        value={name}
+        disabled={locked}
+        onChange={(event) => handleNameChange(event.target.value)}
+        error={Boolean(fields['name'])}
+        helperText={fields['name'] ?? 'Tên hiển thị trên thanh menu và bộ lọc của cửa hàng.'}
+        slotProps={{ htmlInput: { required: true, minLength: 2, maxLength: 80 } }}
+      />
+      <TextField
+        id={`${formId}-slug`}
+        name="slug"
+        label="Đường dẫn danh mục"
+        placeholder="ao-thun"
+        value={slug}
+        disabled={locked}
+        onChange={(event) => handleSlugChange(event.target.value)}
+        error={Boolean(fields['slug'])}
+        helperText={fields['slug'] ?? (mode === 'create'
+          ? 'Tự tạo từ tên danh mục, bạn có thể sửa lại. Chỉ gồm chữ thường không dấu, số và dấu gạch ngang.'
+          : 'Chỉ gồm chữ thường không dấu, số và dấu gạch ngang (ví dụ: ao-thun).')}
+        slotProps={{ htmlInput: { required: true, maxLength: 120, pattern: '[a-z0-9]+(-[a-z0-9]+)*' } }}
+      />
+      <FormControlLabel
+        label={mode === 'edit' ? 'Bật danh mục' : 'Bật danh mục khi tạo'}
+        control={<Checkbox name="active" checked={active} disabled={locked} onChange={(event) => setActive(event.target.checked)} />}
+      />
+      <Stack direction={{ xs: 'column', sm: 'row-reverse' }} spacing={1.5} sx={{ pt: 0.5 }}>
+        <Button type="submit" variant="contained" disabled={locked} sx={{ minWidth: 140 }}>
+          {pending ? 'Đang lưu…' : mode === 'edit' ? 'Lưu thay đổi' : 'Lưu danh mục'}
         </Button>
         {onCancel && <Button type="button" variant="outlined" onClick={onCancel} disabled={locked}>Hủy</Button>}
       </Stack>

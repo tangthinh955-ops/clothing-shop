@@ -2,6 +2,264 @@
 
 Kế hoạch: [docs/plan.md](docs/plan.md). Cập nhật theo kết quả thật, không ghi pass cho việc chưa chạy.
 
+## Ngày 18/12/2026 — AD.9.3: Làm lại popup Điều chỉnh tồn kho theo kiểu stepper `[ − ] SL [ + ]` & chọn nhanh lý do (kiểu Shopify/KiotViet)
+
+**Phạm vi đã duyệt:** người dùng duyệt kế hoạch `AD.9.3` ("oke thử đi") trên nhánh `feat/admin-redesign` (chỉ thay đổi Frontend, giữ nguyên backend, API và toàn bộ cơ chế khóa phiên bản/chống bấm lặp). **Đã viết code, review độc lập và agent đã kiểm tra local toàn bộ (`typecheck`, `build`, 696 unit, 13 E2E thật); chờ người dùng chạy thử/nghiệm thu; chưa commit/push/deploy.**
+
+**Các thay đổi chính:**
+- **Thẻ tóm tắt tồn gọn gàng:** Gom tên sản phẩm, `size · màu` và 3 chỉ số (`Tồn thực có`, `Đang giữ`, `Còn bán`) vào một khung 3 cột dễ quét, hỗ trợ `overflowWrap: 'anywhere'` cho SKU dài 64 ký tự.
+- **Bộ tăng/giảm trực tiếp `[ − ] Tồn thực có mới [ + ]`:** Bỏ 3 tab chế độ cũ; ô giữa khởi tạo bằng số tồn hiện tại để bấm `−`/`+`, bấm nút nhanh **`-10`**, **`-5`**, **`+5`**, **`+10`**, **`Về 0`** (nút giảm tự dừng ở mức `Đang giữ`; nút `Về 0` khóa khi còn đơn đang giữ), hoặc gõ thẳng số tồn thực tế mới mà không bao giờ phải gõ dấu `-`.
+- **Thẻ chênh lệch trực quan:** Tự hiển thị chênh lệch màu xanh (`Tăng +X`), cam (`Giảm X`), trung tính (`Chưa thay đổi`) hoặc cảnh báo đỏ khi nhỏ hơn `Đang giữ` (không chặn gửi client để backend vẫn giữ quyền từ chối 409 dưới khóa dòng).
+- **Chọn nhanh lý do 1 chạm:** 5 chip (`Nhập hàng mới`, `Kiểm kho thực tế`, `Hàng lỗi / hỏng`, `Bán trực tiếp / Instagram`, `Nhận lại hàng đổi/trả`) điền sẵn vào ô `Lý do điều chỉnh`, vẫn sửa/gõ tự do.
+- **Bổ sung sau review độc lập:** Tự động chuyển focus sang nút thao tác chính (`Đóng` / `Gửi lại` / `Đóng và tải lại tồn`) sau khi gửi để phím `Escape` luôn hoạt động ổn định; dùng functional state updater trong `applyStep`; nâng `maxLength` lên 9 để hiện lỗi vượt mức `1.000.000` thay vì âm thầm cắt chữ; kiểm tra `dialog.scrollWidth <= dialog.clientWidth` ở màn hình `390×844`.
+
+| File | Thay đổi |
+|---|---|
+| `apps/frontend/src/features/admin/inventory/components/AdjustmentDialog.tsx` | Làm lại popup theo thẻ tóm tắt 3 cột, stepper `[ − ] Tồn thực có mới [ + ]`, nút nhanh `-10/-5/+5/+10/Về 0`, thẻ chênh lệch trực quan, 5 chip lý do nhanh và phục hồi focus sau submit. |
+| `apps/frontend/src/features/admin/inventory/components/AdjustmentDialog.test.tsx` | Cập nhật và mở rộng lên 27 ca unit test cho stepper, nút nhanh, gõ trực tiếp, chip lý do, xóa lỗi khi sửa, cảnh báo dưới mức đang giữ và các trạng thái khóa/gửi lại/xung đột. |
+| `apps/frontend/src/features/admin/inventory/pages/InventoryPage.test.tsx` | Cập nhật 2 ca test mở popup điều chỉnh sang nhãn `Tồn thực có mới`. |
+| `apps/frontend/e2e/inventory-adjust.spec.ts`, `inventory-history.spec.ts`, `catalog.spec.ts` | Cập nhật luồng E2E theo stepper, nút nhanh, chip lý do và bổ sung kiểm tra chống tràn ngang bên trong popup ở `390×844` với SKU 64 ký tự. |
+| `progress.md` | Ghi nhận kết quả triển khai, review và kiểm chứng `AD.9.3`. |
+
+**Data flow:** Chủ shop mở popup **Điều chỉnh** từ `/admin/inventory` → tăng/giảm bằng nút `−`/`+`, nút nhanh hoặc gõ `Tồn thực có mới` và bấm chọn/gõ `Lý do điều chỉnh` trong `AdjustmentDialog.tsx` → FE tính `delta = tồn mới − tồn hiện tại` (`≠ 0`), hiển thị thẻ chênh lệch rồi gửi `POST /api/v1/admin/inventory/adjustments` kèm `expectedVersion` và `Idempotency-Key` → backend khóa dòng DB xác nhận và ghi `InventoryMovement` → FE cập nhật bảng tồn kho và làm mới cache sản phẩm.
+
+**Kiểm tra (lượt mới sau bản sửa review cuối):**
+- **Review độc lập:** 0 Critical; đã xử lý góp ý quan trọng về focus sau submit (đảm bảo phím `Escape`) và các góp ý phụ (`applyStep` functional updater, thứ tự ưu tiên cảnh báo dưới `reserved`, `useState` cho UUID, `maxLength: 9`, chiều cao nút stepper 44px, và kiểm tra tràn ngang bên trong `dialog` ở E2E mobile 390px).
+- **Typecheck & Build:** `./tools/npm.ps1 run typecheck` **0 lỗi**; `./tools/npm.ps1 run build` đạt (frontend 1142 module).
+- **Toàn bộ Unit test (`VITEST_MAX_WORKERS=2`):** `./tools/npm.ps1 test` đạt **696/696** (`10/10` tools, `74/74` backend, `47/47` file / `612/612` frontend — trong đó `AdjustmentDialog.test.tsx` 27/27, `InventoryPage.test.tsx` 26/26). *(Lưu ý: lượt đầu `tools/prisma-config.test.mjs` timeout tạm 15s ngay sau build; chạy lại đạt 10/10 trong 7,5s.)*
+- **Playwright E2E thật qua proxy + DB `_test` riêng:** 4 spec (`inventory-adjust.spec.ts`, `inventory-history.spec.ts`, `inventory.spec.ts`, `catalog.spec.ts`) đạt **13/13** (2,2 phút), bao gồm kiểm tra không tràn ngang bên trong popup ở `390×844` với SKU 64 ký tự.
+- **Chưa chạy lại:** backend integration (không đổi code backend trong `AD.9.3`), các spec E2E không đụng popup tồn kho, CI GitHub và deploy production.
+
+**Giới hạn:** Sửa tồn theo từng SKU trong popup (chưa sửa hàng loạt nhiều dòng trên bảng); chưa commit/push.
+
+**Chạy thử:**
+1. Mở `/admin/inventory` (nhấn `Ctrl + F5` nếu tab cũ đang mở) → bấm **Điều chỉnh** ở 1 SKU bất kỳ.
+2. Thử bấm `−`/`+`, bấm nút nhanh `-5`, `+5`, `+10`, `Về 0`, hoặc gõ thẳng số tồn thực tế mới vào ô `Tồn thực có mới` → quan sát thẻ chênh lệch màu xanh/cam đổi theo thời gian thực.
+3. Bấm 1 chạm vào chip lý do (ví dụ `Nhập hàng mới` hoặc `Hàng lỗi / hỏng`) rồi bấm **Lưu điều chỉnh** → kiểm tra số tồn trên bảng và bấm **Lịch sử** xem ghi nhận đúng chênh lệch + lý do.
+
+**Dừng chờ người dùng chạy thử; chưa bắt đầu phần tiếp theo.**
+
+## Ngày 18/12/2026 — AD.9.1 & AD.9.2: Nhập số lượng ban đầu ngay trên form sản phẩm & nâng cấp popup Điều chỉnh tồn kho (Nhập / Giảm / Đặt tồn mới)
+
+**Phạm vi đã duyệt:** người dùng duyệt chạy cả 2 phần `AD.9.1` và `AD.9.2` ("oke" / "chạy cả 2") trên nhánh `feat/admin-redesign`, không đổi Prisma schema hay chạy migration. **Đã viết code, review độc lập và agent đã kiểm tra local toàn bộ (`typecheck`, `build`, 696 unit, 353 integration PostgreSQL, 19 E2E thật); chờ người dùng chạy thử/nghiệm thu; chưa commit/push/deploy.**
+
+**Các thay đổi chính:**
+- **AD.9.1 — Nhập số lượng ban đầu ngay lúc tạo sản phẩm / thêm size mới (FE + API + DB):**
+  - Backend: bổ sung `initialStock?: number` (`0..1.000.000`, tùy chọn) trong `VariantDto`; thêm `InventoryService.initializeVariantStock(tx, variantId, initialStock, actorId)` (khi `0` tạo `Inventory` mặc định không ghi movement; khi `> 0` tạo `Inventory` với `onHand = initialStock, version = 1` và ghi `InventoryMovement` lý do `"Nhập tồn ban đầu"`, `effectKey`/`key = "initial-stock:<variantId>"`).
+  - `ProductsModule` import `InventoryModule`; `AdminProductsController` truyền `@CurrentUser()` vào `ProductsService.create` và `update`; `create` chạy trong cùng transaction DB gọi `InventoryService`; `update` từ chối `400 VALIDATION_ERROR` nếu gửi `initialStock` cho biến thể đã lưu (`id` có sẵn) để không bao giờ ghi đè tồn kho/lịch sử cũ.
+  - Bổ sung làm phẳng lỗi lồng (`flattenValidationErrors`) trong `application.ts` để lỗi DTO lồng như `variants.0.initialStock` trả về đúng `fieldErrors` trên HTTP `400`.
+  - Frontend: tách `SizeStockSection.tsx` và `colorGroupsValidation.ts` cho gọn dưới 300 dòng; trong mỗi nhóm màu hiện mục **Số lượng theo size** — size mới có ô `SL <màu> - <size>` (mặc định `0`, bỏ trống hiểu là `0`), size đã lưu hiện `Còn bán` + `(Thực có · Đang giữ)` kèm nút `Điều chỉnh kho` dẫn thẳng tới `/admin/inventory?variantId=<id>` (tự khóa khi trang đang lưu/tải).
+  - Làm mới cache `inventoryKey` sau khi tạo/sửa sản phẩm và làm mới `productsKey` sau khi điều chỉnh kho ở `InventoryPage`, đồng thời `ProductEditPage` chờ refetch xong khi cache bị đánh dấu cũ để không giữ số tồn cũ khi quay lại.
+- **AD.9.2 — Popup Điều chỉnh tồn kho rõ 3 chế độ (FE):**
+  - `AdjustmentDialog.tsx` thêm 3 nút chọn chế độ `Nhập thêm (+)`, `Giảm / Xuất (−)`, `Đặt tồn mới (=)` kèm dòng xem trước trực quan (`Sau điều chỉnh: Tồn thực có X → Y · Còn bán: Z`) và cảnh báo nếu nhỏ hơn lượng đang giữ (vẫn để backend kiểm soát 409 dưới khóa dòng).
+  - Xóa lỗi trường ngay khi sửa ô nhập, thêm `overflowWrap: 'anywhere'` cho SKU dài 64 ký tự trên mobile 390px, giữ nguyên `Lý do điều chỉnh` bắt buộc (3–300 ký tự), `expectedVersion`, `Idempotency-Key` và khóa trạng thái chưa xác nhận/xung đột.
+
+| File | Thay đổi |
+|---|---|
+| `apps/backend/src/modules/products/dto/product.dto.ts` | Thêm trường tùy chọn `initialStock` (`0..1.000.000`) cho `VariantDto`. |
+| `apps/backend/src/modules/inventory/inventory.service.ts` | Thêm `initializeVariantStock(tx, variantId, initialStock, actorId)` ghi `Inventory` và `InventoryMovement` (`"Nhập tồn ban đầu"`). |
+| `apps/backend/src/modules/products/products.module.ts`, `admin-products.controller.ts`, `products.service.ts` | Nối `InventoryModule`, truyền `actorId`, bọc `create` trong transaction gọi `InventoryService`, chặn `initialStock` trên biến thể đã lưu ở `update`. |
+| `apps/backend/src/application.ts` | Làm phẳng `ValidationError.children` trong `ValidationPipe.exceptionFactory` để lỗi lồng `variants.X.*` trả đúng `fieldErrors`. |
+| `apps/backend/test/product-initial-stock.integration.spec.ts` (mới) | 5 ca integration test PostgreSQL thật kiểm tra tồn ban đầu khi tạo/sửa, `InventoryMovement`, chặn sửa tồn biến thể cũ, `fieldErrors` 400 và rollback transaction. |
+| `apps/frontend/src/features/admin/products/api/products.api.ts` | Thêm `initialStock?: number` cho `VariantInput`, `inventory` cho `ProductVariant` (và `Omit<VariantInput, 'initialStock'>`). |
+| `apps/frontend/src/features/admin/products/components/colorGroups.ts`, `colorGroupsValidation.ts` (mới), `colorGroups.test.ts` | Lưu/kiểm tra `initialStock` cho size mới, giữ số tồn đã lưu, chỉ gửi `initialStock` khi size mới `> 0`; tách phần validate/map lỗi ra file riêng. |
+| `apps/frontend/src/features/admin/products/components/ColorGroupsEditor.tsx`, `SizeStockSection.tsx` (mới) | Tách phần **Số lượng theo size** (ô SL ban đầu cho size mới, hiển thị tồn + nút `Điều chỉnh kho` tự khóa khi `disabled` cho size đã lưu). |
+| `apps/frontend/src/features/admin/products/components/{ProductCreateForm,ProductEditForm}.tsx`, `pages/{ProductCreatePage,ProductEditPage}.tsx` | Nối `initialStock`/lỗi/dirty check, invalidate `inventoryKey` sau lưu, không đóng băng cache cũ đang refetch khi quay lại trang sửa. |
+| `apps/frontend/src/features/admin/inventory/pages/InventoryPage.tsx`, `components/AdjustmentDialog.tsx` | Invalidate `productsKey` sau điều chỉnh kho; nâng cấp popup thêm 3 chế độ `Nhập thêm (+)` / `Giảm / Xuất (−)` / `Đặt tồn mới (=)`, xem trước tồn, xóa lỗi khi sửa, chống tràn SKU dài. |
+| `apps/frontend/src/features/admin/products/{pages/ProductCreatePage,pages/ProductEditPage,components/ProductEditForm}.test.tsx`, `inventory/components/AdjustmentDialog.test.tsx` | Cập nhật và mở rộng unit test cho tồn ban đầu, link tồn kho và 3 chế độ điều chỉnh kho. |
+| `apps/frontend/e2e/products.spec.ts`, `inventory-adjust.spec.ts` | Cập nhật và thêm E2E thật cho nhập tồn ban đầu khi tạo/sửa sản phẩm, link sang Tồn kho, cùng 3 chế độ Nhập/Giảm/Đặt tồn mới. |
+| `progress.md` | Ghi nhận kết quả triển khai, review độc lập và kiểm chứng `AD.9.1` & `AD.9.2`. |
+
+**Data flow:**
+- **Tạo/thêm size có tồn ban đầu (`AD.9.1`):** Chủ shop bật size mới và nhập `SL` trong `SizeStockSection` → `colorGroups.ts` + `colorGroupsValidation.ts` kiểm tra số nguyên `0..1.000.000` và gửi `initialStock` (chỉ khi size mới `> 0`) qua `POST`/`PATCH /api/v1/admin/products` → `ProductsService` mở transaction và gọi `InventoryService.initializeVariantStock` ghi `inventory` + `inventory_movements` (`"Nhập tồn ban đầu"`) → FE làm mới cache sản phẩm & tồn kho.
+- **Điều chỉnh tồn kho (`AD.9.2`):** Chủ shop chọn `Nhập thêm (+)`, `Giảm / Xuất (−)` hoặc `Đặt tồn mới (=)` trong `AdjustmentDialog` và nhập lý do → FE quy đổi về `delta` âm/dương kèm xem trước và gửi `POST /api/v1/admin/inventory/adjustments` cùng `expectedVersion` và `Idempotency-Key` → `InventoryService.adjust` khóa dòng DB, kiểm tra `onHand + delta >= reserved`, ghi lịch sử và FE cập nhật bảng kho + làm mới cache sản phẩm.
+
+**Kiểm tra (lượt mới sau bản sửa review cuối):**
+- **Review độc lập:** 0 Critical; đã xử lý các góp ý quan trọng và phụ chính (làm phẳng `fieldErrors` lồng ở `application.ts`, tách `SizeStockSection.tsx` & `colorGroupsValidation.ts` để mọi file dưới 300 dòng, khóa nút `Điều chỉnh kho` khi `disabled`, làm mới `productsKey` & tránh đóng băng cache cũ khi quay lại từ Tồn kho, xóa lỗi khi sửa ô nhập và `overflowWrap: 'anywhere'` cho SKU dài trong `AdjustmentDialog`).
+- **Typecheck & Build:** `./tools/npm.ps1 run typecheck` **0 lỗi**; `./tools/npm.ps1 run build` đạt (frontend 1142 module).
+- **Toàn bộ Unit test (`VITEST_MAX_WORKERS=2`):** `./tools/npm.ps1 test` đạt **696/696** (`10/10` tools, `74/74` backend, `47/47` file / `612/612` frontend).
+- **Toàn bộ Backend Integration PostgreSQL:** 21/22 file đạt `352/352` trong lượt chạy chung (`seed-demo.integration.spec.ts` gặp tranh chấp admin trong DB `clothing_test` dùng chung do biến `VITEST_MAX_WORKERS=2` từ lệnh trước); chạy riêng `./tools/npm.ps1 --workspace @clothing/backend run test:integration -- test/seed-demo.integration.spec.ts` đạt **3/3** → tổng **22/22 file, 353/353 test đạt** (gồm `5/5` `product-initial-stock.integration.spec.ts` và `13/13` `catalog.integration.spec.ts`).
+- **Playwright E2E thật qua proxy + DB `_test` riêng:** 5 spec (`products.spec.ts`, `inventory-adjust.spec.ts`, `inventory.spec.ts`, `inventory-history.spec.ts`, `catalog.spec.ts`) đạt **19/19** (1,8 phút).
+- **Chưa chạy lại:** các spec E2E ngoài phạm vi sản phẩm/tồn kho (auth/orders/settings), CI GitHub và deploy production.
+
+**Giới hạn:** không có nút xóa sổ kho (muốn xả về 0 dùng chế độ `Đặt tồn mới (=)` nhập `0` kèm lý do; backend chặn nếu còn đơn đang giữ). Chưa commit/push.
+
+**Chạy thử:**
+1. Mở `/admin/products/new`: điền thông tin, giá bán, chọn màu + bấm các size `S`, `M`, `L`, nhập số lượng ban đầu ngay dưới mục **Số lượng theo size** (ví dụ `S: 5`, `M: 10`, để `L: 0`) rồi lưu → kiểm tra ở `/admin/products` thấy tổng tồn khả dụng là `15`; mở `/admin/inventory` và bấm **Lịch sử** ở size `M` thấy dòng `+10` lý do `"Nhập tồn ban đầu"`.
+2. Mở sửa sản phẩm vừa tạo (`/admin/products/:id`): thấy từng size đã lưu hiện `Còn bán / Thực có / Đang giữ` và nút **Điều chỉnh kho**; thử bật thêm size `XL`, nhập `SL: 4` rồi lưu; sau đó bấm **Điều chỉnh kho** ở 1 size đã lưu để mở thẳng SKU đó bên `/admin/inventory`.
+3. Ở `/admin/inventory`, bấm **Điều chỉnh**: thử lần lượt 3 nút **Nhập thêm (+)**, **Giảm / Xuất (−)** và **Đặt tồn mới (=)** (nhập `0` để xả về 0), quan sát dòng xem trước số tồn sau điều chỉnh, nhập lý do và lưu → bấm **Lịch sử** xác nhận ghi nhận đủ và quay lại trang sửa sản phẩm thấy tồn đã tự cập nhật mới.
+
+**Dừng chờ người dùng chạy thử; chưa bắt đầu phần tiếp theo.**
+
+## Ngày 18/12/2026 — AD.8: Đồng giá sản phẩm (bỏ chữ "Từ"), gom biến thể theo Màu & 4 size S/M/L/XL (Hướng B) và căn đều bảng Admin
+
+**Phạm vi đã duyệt:** người dùng duyệt kế hoạch `AD.8` ("oke triển khai đi s") sau khi chạy thử giao diện Admin và bổ sung chỉ dẫn trực tiếp thu gọn nút chọn size còn đúng 4 size `S`, `M`, `L`, `XL`. Tiếp tục trên nhánh `feat/admin-redesign` (giữ nguyên toàn bộ `AD.1`–`AD.7`, không đổi backend hay Prisma schema). **Đã viết code, review độc lập và agent đã kiểm tra local toàn bộ; chờ người dùng chạy thử/nghiệm thu; chưa commit/push/deploy.**
+
+**Các thay đổi chính:**
+- **Đồng giá 1 mức giá chung & bỏ chữ `"Từ "`:**
+  - Đưa 1 ô duy nhất **`Giá bán (VND)`** vào phần *Thông tin sản phẩm* ở cả `ProductCreateForm` và `ProductEditForm`. Mọi màu và size của cùng 1 sản phẩm dùng chung 1 mức giá ngang nhau khi lưu.
+  - Khi mở sửa sản phẩm cũ đang có biến thể lệch giá, hiển thị thông báo nhẹ giải thích bấm Lưu sẽ đồng bộ toàn bộ về mức giá chung này.
+  - `ProductsList` bỏ hẳn tiền tố `"Từ "` (luôn hiển thị `formatMoney(product.priceFrom)`) và tóm tắt cột `Màu / Size` gọn theo số màu/size (`X màu · Y size` hoặc `Y size`).
+- **Căn đều toàn bộ 4 bảng Admin:**
+  - Chuyển tất cả cột dữ liệu (`Giá`, `Tồn khả dụng`, `Tổng tiền`, `Tồn thực có`, `Đang giữ`, `Còn bán`) sang căn trái đồng nhất ở `ProductsList`, `OrdersListContent`, `InventoryPage` (khớp với `CategoriesPage`); chỉ giữ cột nút `Thao tác` ngoài cùng căn phải.
+- **Gom biến thể theo Màu & 4 size `S`, `M`, `L`, `XL` (Hướng B):**
+  - Tạo `colorGroups.ts` và `ColorGroupsEditor.tsx` thay cho `VariantFields.tsx` (đã xóa): mỗi nhóm là 1 **Màu** kèm dãy nút bấm chọn nhanh 4 size chuẩn **`S`, `M`, `L`, `XL`** (nếu mở sửa sản phẩm cũ đã lưu sẵn size ngoại lệ như `FREESIZE`, nút size cũ đó vẫn hiện để xem/tắt bán chứ không mời chọn cho sản phẩm mới) và nút **Thêm màu khác**.
+  - Size mới chưa lưu khi bỏ chọn → gỡ khỏi bản nháp; size đã lưu trong DB khi bỏ chọn → giữ nguyên `id`/lịch sử kho và chuyển sang trạng thái tạm tắt bán (`active: false`, hiện viền đứt + gạch ngang và dòng nhắc, bấm lại để bật bán). Nhóm màu chứa biến thể đã lưu không cho xóa nhóm.
+  - Phần mã SKU thu gọn trong nút `Xem / sửa mã SKU` (tự sinh SKU sạch từ đường dẫn + màu + size; kiểm tra định dạng `/^[A-Z0-9][A-Z0-9_-]*$/`, độ dài ≤ 64 và trùng lặp ngay ở client, tự động mở khung SKU nếu có lỗi client hoặc server `variants.X.sku`).
+  - Dọn bỏ các hàm/kiểu không còn dùng trong `variantDrafts.ts` sau khi chuyển sang `colorGroups.ts`.
+
+| File | Thay đổi |
+|---|---|
+| `apps/frontend/src/features/admin/products/components/ProductsList.tsx` | Bỏ `"Từ "` ở giá; căn trái `Giá` và `Tồn khả dụng`; đổi nhãn cột thành `Màu / Size` hiển thị theo số màu/size. |
+| `apps/frontend/src/features/admin/orders/components/OrdersListContent.tsx` | Căn trái cột `Tổng tiền` đồng bộ bảng. |
+| `apps/frontend/src/features/admin/inventory/pages/InventoryPage.tsx` | Căn trái 3 cột `Tồn thực có`, `Đang giữ`, `Còn bán` đồng bộ bảng. |
+| `apps/frontend/src/features/admin/products/components/colorGroups.ts` (mới), `colorGroups.test.ts` (mới) | Mô hình nhóm theo Màu, 4 size chuẩn `S/M/L/XL` (giữ size cũ nếu có), giữ `id`/tắt `active: false`, đồng giá, kiểm tra định dạng/trùng SKU + 7 ca unit test. |
+| `apps/frontend/src/features/admin/products/components/ColorGroupsEditor.tsx` (mới) | Giao diện Hướng B: khối Màu, nút chọn 4 size, mục thu gọn `Xem / sửa mã SKU` (tự mở khi lỗi SKU), nút `Thêm màu khác`. |
+| `apps/frontend/src/features/admin/products/components/ProductCreateForm.tsx`, `ProductEditForm.tsx` | Dùng 1 ô `Giá bán (VND)` chung + `ColorGroupsEditor`; cảnh báo đồng bộ giá cũ khi sửa; giữ nguyên `expectedVersion`, `dirty` và khóa thao tác. |
+| `apps/frontend/src/features/admin/products/components/VariantFields.tsx` (xóa), `variantDrafts.ts`, `variantDrafts.test.ts` | Xóa component biến thể cũ không còn dùng; gọn `variantDrafts.ts` chỉ giữ `maxVariants` và `suggestVariantSku`. |
+| `apps/frontend/src/features/admin/products/pages/{ProductsPage,ProductCreatePage,ProductEditPage}.test.tsx`, `components/ProductEditForm.test.tsx` | Cập nhật và mở rộng unit test theo giá chung không còn `"Từ "` và luồng Màu + 4 size. |
+| `apps/frontend/e2e/products.spec.ts`, `catalog.spec.ts` | Cập nhật E2E tạo/sửa sản phẩm theo giao diện Hướng B và đồng giá. |
+| `progress.md` | Ghi nhận kết quả triển khai, review và kiểm chứng `AD.8`. |
+
+**Data flow:** Chủ shop nhập 1 mức `Giá bán (VND)` ở *Thông tin sản phẩm*, nhập tên Màu và bấm chọn các size (`S`, `M`, `L`, `XL`) trong `ColorGroupsEditor` → `colorGroups.ts` tự sinh SKU, kiểm tra hợp lệ (giá, màu, size, định dạng & trùng SKU) rồi trải phẳng sang mảng `variants` cùng 1 mức giá (giữ `id` + đặt `active: false` cho size đã lưu bị bỏ chọn) → `ProductCreateForm`/`ProductEditForm` gửi `POST /api/v1/admin/products` hoặc `PATCH /api/v1/admin/products/:id` kèm `expectedVersion` → backend lưu DB và `/admin/products` hiển thị đúng 1 mức giá sạch không có `"Từ "`.
+
+**Kiểm tra (lượt mới sau bản sửa review cuối):**
+- **Review độc lập:** 0 Critical; đã xử lý toàn bộ finding liên quan (bổ sung kiểm tra định dạng/độ dài SKU trên client để luôn tự mở mục SKU khi sai ký tự, dọn code thừa trong `variantDrafts.ts`, chỉnh `aria-controls`/khóa nút thu gọn khi có lỗi SKU và `useFlexGap` ở chân `ColorGroupsEditor`).
+- **Typecheck & Build:** `./tools/npm.ps1 run typecheck` **0 lỗi** cả 2 workspace; `./tools/npm.ps1 run build` đạt (frontend 1140 module).
+- **Toàn bộ Unit test (`VITEST_MAX_WORKERS=2`):** `./tools/npm.ps1 test` đạt **679/679** (`10/10` tools, `74/74` backend, `47/47` file / `595/595` frontend).
+- **Playwright E2E thật qua proxy + DB `_test` riêng:**
+  - Lượt trước sửa review: 6 spec (`products`, `catalog`, `product-status`, `product-images`, `admin-orders`, `inventory`) đạt **20/20** (3,2 phút).
+  - Lượt mới sau sửa review cuối: 2 spec bị ảnh hưởng (`products.spec.ts`, `catalog.spec.ts`) đạt **7/7** (1,3 phút).
+- **Chưa chạy lại:** backend integration (backend không thay đổi trong `AD.8`), các spec E2E mua hàng khách không đổi, CI GitHub và deploy production.
+
+**Giới hạn:** backend `VariantDto` vẫn hỗ trợ đủ tập size cũ để tương thích dữ liệu lịch sử/import; giao diện Admin mặc định chỉ hiển thị 4 size `S`, `M`, `L`, `XL`. Chưa commit/push.
+
+**Chạy thử:**
+1. Mở `/admin/products`, `/admin/orders`, `/admin/inventory`, `/admin/categories` → kiểm tra toàn bộ cột dữ liệu đã căn trái đều (chỉ cột nút `Thao tác` ngoài cùng căn phải), cột giá sản phẩm không còn chữ `"Từ "` và cột `Màu / Size` gọn rõ.
+2. Mở `/admin/products/new`: nhập 1 mức `Giá bán (VND)`, gõ `Màu 1` rồi bấm chọn nhanh các nút `S`, `M`, `L`, `XL`; thử bấm `Thêm màu khác`; thử mở `Xem / sửa mã SKU` (hoặc gõ sai ký tự vào SKU rồi đóng lại bấm Lưu xem tự mở báo lỗi).
+3. Mở sửa 1 sản phẩm đã lưu (`/admin/products/:id`): thử bỏ chọn 1 size đã lưu (chuyển thành tạm tắt, không mất lịch sử), đổi `Giá bán (VND)` rồi lưu để xác nhận toàn bộ màu/size đồng giá.
+
+**Dừng chờ người dùng chạy thử; chưa bắt đầu phần tiếp theo.**
+
+## Ngày 15/12/2026 — AD.4–AD.7: Bảng Sản phẩm, Thêm/Sửa 2 cột nhiều size, Đơn hàng, Tồn kho, Cài đặt & Kiểm thử toàn bộ Admin
+
+**Phạm vi đã duyệt:** triển khai liền một lượt các phần giao diện Admin còn lại từ `AD.4` đến `AD.7` trên nhánh `feat/admin-redesign` (giữ nguyên toàn bộ thay đổi `AD.1`–`AD.3`, không sửa backend, Prisma schema, kiểm tra quyền hạn, `expectedVersion`, `Idempotency-Key` hay khóa chống bấm lặp). **Đã viết code và agent đã kiểm tra local toàn bộ (`typecheck`, `build`, 673 unit, 348 integration PostgreSQL, 62 E2E thật); chờ người dùng chạy thử/nghiệm thu; chưa commit/push/deploy.**
+
+**Các thay đổi chính:**
+- **AD.4 — Danh sách Sản phẩm dạng bảng có ảnh bìa, tìm kiếm và bộ lọc URL (`/admin/products`):**
+  - Mở rộng `productsApi.list` truyền query tùy chọn `q`, `categoryId`, `status`, `sort` (giữ `page` và `pageSize=24` đứng đầu, bỏ qua giá trị rỗng/mặc định để tương thích ngược).
+  - Làm lại `ProductsPage`, tách `ProductsFilterBar` và `ProductsList`: thanh lọc lưu trạng thái trên URL (tìm theo tên/SKU với `key={q}`, nút lọc trạng thái `Tất cả` / `Nháp` / `Đang bán` / `Đã ẩn`, chọn danh mục, sắp xếp `Mới nhất` / `Giá thấp đến cao` / `Giá cao đến thấp`, `Xóa bộ lọc`, chặn URL sai mà không gọi API); bảng desktop 7 cột (ảnh bìa `48×64` 3:4, tên + SKU, danh mục, giá, tổng tồn khả dụng, số biến thể, chip trạng thái, nút `Sửa`/`Quản lý`) và thẻ gọn trên mobile (`< 600px`).
+- **AD.5 — Tạo sản phẩm nhiều size tự gợi ý đường dẫn/SKU & trang Sửa 2 cột (`/admin/products/new`, `/admin/products/:id`):**
+  - Bổ sung `suggestVariantSku` (cắt phần tiền tố slug/màu trước khi nối `-${size}`, tối đa 64 ký tự để không làm mất size hoặc trùng SKU khi slug dài) và `nextSuggestedSize` trong `variantDrafts.ts`.
+  - Làm lại `ProductCreateForm` và `ProductCreatePage`: tự gợi ý đường dẫn từ tên qua `slugifyVietnamese` và tự gợi ý SKU theo slug/size/màu (dừng ghi đè ngay khi người dùng sửa tay ô đó); cho phép bấm `Thêm biến thể` để thêm nhiều size/màu (gợi ý sẵn size kế tiếp, màu và giá từ dòng trước, xóa `fields` lỗi theo vị trí khi bỏ dòng) và gửi nguyên khối một lần tới `POST /api/v1/admin/products`; bố cục 2 cột trên desktop.
+  - Làm lại `ProductEditPage` sang bố cục 2 cột (`7fr / 5fr`): trái là Thông tin sản phẩm + Biến thể (`ProductEditForm`), phải là Trạng thái + Điều kiện xuất bản (`ProductStatusPanel`) và Ảnh (`ProductImagesManager`), giữ nguyên cơ chế đóng băng `snapshot`, `operationRef` lock và quy tắc xuất bản.
+- **AD.6 — Đơn hàng dễ quét theo tab trạng thái & Chi tiết 2 cột (`/admin/orders`, `/admin/orders/:id`):**
+  - Làm lại `AdminOrdersPage`, tách `OrdersListContent` và `OrderStatusChip`: dải 9 tab lọc nhanh trạng thái (`Tất cả` + 8 trạng thái `OrderStatus`, `variant="scrollable"`, đồng bộ URL), ô tìm mã đơn/SĐT/tên, bảng desktop / thẻ mobile (`< 600px`) và badge `"Khách xin hủy"` nổi bật.
+  - Làm lại `AdminOrderDetailPage` sang bố cục 2 cột (`7fr / 5fr`): trái là `Sản phẩm` + tạm tính/phí giao/tổng cộng và thẻ `Xử lý đơn hàng` (`OrderActions` hiện nút bước tiếp theo, `Từ chối yêu cầu hủy`, `Hủy đơn` cho 4 trạng thái còn thao tác); phải là `Người nhận`, `Lịch sử trạng thái`, `Yêu cầu hủy của khách` và `Ghi chú nội bộ`, giữ nguyên `expectedVersion`, `Idempotency-Key` và `OrderInputAction`.
+- **AD.7 — Tồn kho 3 cột, Cài đặt chia thẻ, rà soát mobile `390px` & cập nhật test:**
+  - Làm lại `InventoryPage`: bảng SKU desktop (`<Table aria-label="Bảng tồn kho">`) và thẻ mobile (`< 600px`) hiển thị tách bạch 3 cột `Tồn thực có` / `Đang giữ` / `Còn bán` (nhấn màu khi sắp hết/hết hàng), giữ nguyên `AdjustmentDialog`, `MovementHistory` và cập nhật cache ngay sau điều chỉnh.
+  - Làm lại `SettingsPage` và `SettingsForm`: chia 3 thẻ rõ ràng (`Vận chuyển & thanh toán`, `Tài khoản nhận chuyển khoản (VietQR)` 2 cột, và thanh lưu + phiên bản cấu hình), giữ nguyên khóa `unconfirmed`, xác nhận tải lại và validation 4 trường ngân hàng.
+  - Rà soát hiển thị mobile `390×844` toàn khu `/admin/*`: thêm `overflowWrap: 'anywhere'` / `flexWrap: 'wrap'` ở `AdminPage.tsx` (SKU sắp hết hàng) và `CategoriesPage.tsx` (nhóm nút lọc); cập nhật bộ test unit và E2E cho giao diện bảng/tab mới.
+
+| File | Thay đổi |
+|---|---|
+| `apps/frontend/src/features/admin/products/api/products.api.ts` | Hỗ trợ query lọc `q`, `categoryId`, `status`, `sort` trong `productsApi.list` nhưng giữ nguyên chuỗi mặc định `?page=...&pageSize=24`. |
+| `apps/frontend/src/features/admin/products/components/ProductsFilterBar.tsx` (mới) | Thanh tìm kiếm, lọc trạng thái, danh mục và sắp xếp cho trang Sản phẩm. |
+| `apps/frontend/src/features/admin/products/components/ProductsList.tsx` (mới) | Bảng desktop có ảnh bìa `48×64` / tổng tồn / số biến thể và thẻ mobile `< 600px`. |
+| `apps/frontend/src/features/admin/products/pages/ProductsPage.tsx`, `ProductsPage.test.tsx` | Kết nối bộ lọc URL với `ProductsFilterBar`/`ProductsList`, query danh mục theo `enabled: usable` và cập nhật/bổ sung unit test AD.4. |
+| `apps/frontend/src/features/admin/products/components/variantDrafts.ts`, `variantDrafts.test.ts` (mới) | Thêm `suggestVariantSku`, `nextSuggestedSize` và 4 ca unit test kiểm tra cắt chuỗi giữ nguyên size khi slug dài. |
+| `apps/frontend/src/features/admin/products/components/ProductCreateForm.tsx`, `pages/ProductCreatePage.tsx`, `ProductCreatePage.test.tsx` | Form tạo 2 cột tự gợi ý đường dẫn/SKU và thêm nhiều size trong một lần lưu; bỏ `<Paper>` lồng ngoài ở page; đổi test sang stub theo URL. |
+| `apps/frontend/src/features/admin/products/pages/ProductEditPage.tsx` | Chuyển trang Sửa sản phẩm sang bố cục 2 cột (trái Thông tin + Biến thể, phải Trạng thái + Ảnh), giữ nguyên lock và snapshot. |
+| `apps/frontend/src/features/admin/orders/components/OrderStatusChip.tsx` (mới), `OrdersListContent.tsx` (mới) | Chip trạng thái ngữ nghĩa, bảng desktop / thẻ mobile và badge `"Khách xin hủy"` nổi bật. |
+| `apps/frontend/src/features/admin/orders/pages/AdminOrdersPage.tsx`, `AdminOrdersPage.test.tsx` | Tab lọc nhanh 9 trạng thái trên URL, nối `OrdersListContent` và cập nhật test (`row`, `tab`, mobile). |
+| `apps/frontend/src/features/admin/orders/pages/AdminOrderDetailPage.tsx`, `AdminOrderDetailPage.test.tsx` | Chuyển chi tiết đơn sang bố cục 2 cột, đặt thẻ `Xử lý đơn hàng` theo trạng thái còn thao tác và giữ nguyên mọi test nghiệp vụ. |
+| `apps/frontend/src/features/admin/inventory/pages/InventoryPage.tsx`, `InventoryPage.test.tsx` | Bảng SKU desktop / thẻ mobile rõ 3 cột `Tồn thực có` / `Đang giữ` / `Còn bán` và cập nhật selector test. |
+| `apps/frontend/src/features/admin/settings/pages/SettingsPage.tsx`, `SettingsPage.test.tsx`, `components/SettingsForm.tsx`, `SettingsForm.test.tsx` | Tách `SettingsForm` thành 3 thẻ theo nhóm, bỏ nút `Về quản trị` trùng lặp ở trang cấp 1 và cập nhật test liên quan. |
+| `apps/frontend/src/features/admin/AdminPage.tsx`, `apps/frontend/src/features/admin/categories/pages/CategoriesPage.tsx` | Chỉnh wrap nhẹ (`overflowWrap: 'anywhere'`, `flexWrap: 'wrap'`) để không tràn ngang ở viewport `390px`. |
+| `apps/frontend/e2e/{products,product-status,admin-orders,inventory,inventory-adjust,inventory-history,settings,auth}.spec.ts` | Cập nhật selector bảng/tab và bổ sung kiểm chứng tạo nhiều size, lọc sản phẩm/đơn hàng, cùng kiểm tra `390×844` trên cả 9 trang Admin. |
+| `progress.md` | Ghi nhận kết quả triển khai, file đã đổi, kiểm chứng và hướng dẫn chạy thử `AD.4`–`AD.7`. |
+
+**Data flow:**
+- Danh sách Sản phẩm (`/admin/products`): thao tác tìm kiếm/lọc/sắp xếp/chuyển trang → cập nhật `URLSearchParams` (`q`, `categoryId`, `status`, `sort`, `page`) → `ProductsPage` đọc & kiểm tra hợp lệ rồi gọi `GET /api/v1/admin/products` → `ProductsList` hiển thị ảnh bìa `/api/v1/admin/uploads/images/:id`, tổng tồn khả dụng và số biến thể.
+- Thêm & Sửa sản phẩm (`/admin/products/new`, `/admin/products/:id`): nhập tên/size/màu → `ProductCreateForm` tự gợi ý `slug` và `SKU` khi chưa sửa tay → bấm `Lưu sản phẩm` gửi mảng `variants` một lần tới `POST /api/v1/admin/products` (tạo product `DRAFT` + toàn bộ biến thể + tồn kho `0` atomic) → quay về `/admin/products`; trang Sửa giữ nguyên luồng `PATCH`, `PUT /images`, `POST /publish|/hide` qua `expectedVersion` và khóa `operationRef`.
+- Đơn hàng (`/admin/orders`, `/admin/orders/:id`): chọn tab trạng thái hoặc tìm mã/SĐT/tên → cập nhật URL và gọi `GET /api/v1/admin/orders` → hiển thị bảng/thẻ kèm badge `"Khách xin hủy"`; vào chi tiết xem sản phẩm/tiền và nút bước tiếp theo ở cột trái, thông tin khách/lịch sử/yêu cầu hủy/ghi chú ở cột phải, gửi mutation kèm `expectedVersion` và `Idempotency-Key`.
+- Tồn kho & Cài đặt (`/admin/inventory`, `/admin/settings`): `InventoryPage` đọc `GET /api/v1/admin/inventory`, hiển thị 3 cột tồn và cập nhật cache tức thì sau `POST /admin/inventory/adjustments`; `SettingsForm` gom 3 thẻ, gửi `PATCH /admin/settings` kèm `expectedVersion` + `Idempotency-Key` và giữ khóa `unconfirmed` khi mất phản hồi.
+
+**Kiểm tra (lượt mới sau bản sửa cuối):**
+- **Typecheck & Build:** `./tools/npm.ps1 run typecheck` đạt (0 lỗi cả hai workspace); `./tools/npm.ps1 run build` đạt (`@clothing/backend` và `@clothing/frontend` 1139 module).
+- **Unit test:** lượt `$env:VITEST_MAX_WORKERS='4'; ./tools/npm.ps1 test` có 1 lỗi timeout `1000ms` ở `ProductsPage.test.tsx:94` do nghẽn CPU Windows (`588/589` frontend); chạy lại ổn định với `$env:VITEST_MAX_WORKERS='2'; ./tools/npm.ps1 test` đạt **673/673** (`10/10` tools, `74/74` backend, `46/46` file / `589/589` frontend), không sửa code giữa hai lượt.
+- **Integration backend (PostgreSQL `_test` riêng):** `./tools/npm.ps1 run test:integration` đạt **21/21 file, 348/348 test**.
+- **Playwright E2E thật qua proxy + DB `_test` riêng:** `./tools/npm.ps1 run test:e2e` đạt **62/62 test** trên toàn bộ 19 spec, gồm tạo sản phẩm 2 size `M`/`S` trong một lần lưu, lọc URL ở `/admin/products` và `/admin/orders`, và kiểm tra `390×844` `scrollWidth <= innerWidth` trên tất cả 9 route `/admin/*`.
+- **Gate 2:** review độc lập **0 finding**; kiểm chứng biên và đồng thời bổ sung đạt **9/9 probe** (**202/202** unit mục tiêu ở `--maxWorkers=2`).
+- **Chưa chạy:** CI GitHub, deploy production, người dùng chạy thử và nghiệm thu trên trình duyệt.
+
+**Giới hạn:** các chức năng bán hàng/đơn nâng cao ngoài phạm vi redesign (`M4.6` thanh toán/VietQR đối soát, tạo đơn Instagram, xử lý giao thất bại) vẫn theo tiến độ hiện có của các mốc sau; chưa commit hay push nhánh `feat/admin-redesign`.
+
+**Chạy thử:**
+1. Khởi động local backend + frontend (theo `README.md`), đăng nhập tài khoản `ADMIN` tại `/login` để vào `/admin`.
+2. Mở `/admin/products`: kiểm tra bảng ảnh bìa, cột tồn khả dụng/số biến thể, thử tìm theo tên/SKU, lọc theo danh mục & trạng thái (`Nháp`/`Đang bán`/`Đã ẩn`), rồi F5 kiểm tra bộ lọc vẫn giữ trên URL.
+3. Mở `/admin/products/new`: gõ tên sản phẩm thấy đường dẫn & `SKU 1` tự gợi ý; bấm `Thêm biến thể` để thêm size thứ 2 (ví dụ `S` và `M`), bấm `Lưu sản phẩm` → mở trang sửa `/admin/products/:id` kiểm tra bố cục 2 cột, tải/đổi thứ tự ảnh và xuất bản/ẩn sản phẩm.
+4. Mở `/admin/orders`: bấm các tab trạng thái, kiểm tra badge `"Khách xin hủy"` (nếu có đơn đang xin hủy), mở một đơn kiểm tra bố cục 2 cột và thử xác nhận/đóng gói/từ chối hủy/bàn giao.
+5. Mở `/admin/inventory` kiểm tra bảng SKU rõ 3 cột `Tồn thực có` / `Đang giữ` / `Còn bán`; mở `/admin/settings` kiểm tra 3 thẻ theo nhóm; mở DevTools ở kích thước `390×844` lướt qua cả 9 trang `/admin/*` để xác nhận không tràn ngang.
+
+**Còn lại:** người dùng chạy thử toàn bộ khu Admin `AD.1`–`AD.7` trên trình duyệt và phản hồi nghiệm thu trước khi quyết định commit/tổng kết nhánh `feat/admin-redesign`.
+
+**Dừng chờ người dùng chạy thử; chưa bắt đầu phần tiếp theo.**
+
+## Ngày 15/12/2026 — AD.1–AD.3: Tách khung Admin tông dịu, mở lại Đăng nhập/Đăng ký tùy chọn, Dashboard doanh thu thật và bảng Danh mục
+
+**Phạm vi đã duyệt:** người dùng duyệt làm liền một lượt `AD.1`, `AD.2` và `AD.3` ("chạy 1 lần ad.1-3 luôn đi") theo phong cách tông sáng dịu dễ nhìn. Tạo nhánh mới `feat/admin-redesign` từ `feat/m4.5.8-cancellation-decisions` (`5c64083`). **Đã viết code và agent đã kiểm tra local (unit + integration PostgreSQL + 25 ca E2E thật); chờ người dùng chạy thử/nghiệm thu; chưa commit/push/deploy.**
+
+**Các thay đổi chính:**
+- **AD.1 — Tách khung quản trị riêng (`AdminLayout`) & mở lại Đăng nhập/Đăng ký tùy chọn:**
+  - Tạo theme con riêng tông sáng dịu cho khu `/admin/*` (`adminTheme.ts`: nền xám phấn `#F4F6F8`, thẻ trắng bo góc nhẹ, màu nhấn xanh đá dịu `#2F5D62`, màu ngữ nghĩa cho trạng thái), không thay đổi giao diện bán quần áo ADECY.
+  - Tách toàn bộ route `/admin/*` trong `App.tsx` ra khỏi `StoreLayout` sang `PrivateRoute admin` → `AdminLayout`: sidebar trái 6 mục (Tổng quan, Đơn hàng, Sản phẩm, Danh mục, Tồn kho, Cài đặt) trên desktop, tự thu thành menu trượt (Drawer) trên điện thoại; topbar riêng, nút "Xem cửa hàng", hiển thị tài khoản admin và nút Đăng xuất trực tiếp.
+  - Trên `StoreHeader` và `MobileMenu` mở lại liên kết **Đăng nhập** (khách vãng lai), **Tài khoản** (khách đã đăng nhập) hoặc **Quản trị** (ADMIN). Trang `/login` mở lại link **Đăng ký** và giữ rõ chính sách đặt hàng không bắt buộc tài khoản; đăng nhập ADMIN tự động chuyển thẳng sang `/admin`.
+- **AD.2 — API tổng quan backend & Dashboard doanh thu (`/admin`):**
+  - Thêm module đọc `DashboardModule` với endpoint `GET /api/v1/admin/dashboard?range=7d|30d|all` (`SessionGuard` + `RolesGuard` `@Roles('ADMIN')`, DTO kiểm tra `range`, tổng hợp theo ngày múi giờ Việt Nam `+07:00`).
+  - Trả số liệu tách bạch trung thực: doanh thu đơn đã giao (`DELIVERED`), giá trị đơn đang xử lý (`PENDING`/`CONFIRMED`/`PACKING`/`SHIPPED`), số đơn hủy, bộ đếm vận hành thời gian thực (chờ xác nhận, đang đóng gói, yêu cầu hủy chờ xử lý, biến thể đang bán sắp hết/hết hàng ≤ 3, không tính sản phẩm nháp/biến thể tắt), chuỗi doanh thu theo ngày, 5 đơn cần chú ý (ưu tiên đơn có khách xin hủy, không lộ SĐT/email/địa chỉ/ghi chú/token) và 6 SKU sắp hết.
+  - Thiết kế lại `AdminPage`: 4 thẻ chỉ số `tabular-nums`, bộ lọc `7 ngày` / `30 ngày` / `Toàn bộ`, cảnh báo khi có yêu cầu hủy chờ xử lý, biểu đồ cột SVG tương tác bằng chuột & bàn phím, tình trạng cửa hàng + lối tắt nhanh, danh sách đơn cần chú ý và hàng sắp hết (nút Nhập kho trỏ đúng biến thể).
+- **AD.3 — Bảng Danh mục & Hộp thoại Thêm/Sửa tự gợi ý đường dẫn:**
+  - Thêm hàm `slugifyVietnamese` chuyển tên tiếng Việt có dấu (gồm `đ/Đ`) thành đường dẫn sạch; `CategoryForm` tự điền đường dẫn khi tạo mới và dừng ghi đè khi người dùng tự sửa tay.
+  - Làm lại `CategoriesPage` sang bảng thẳng hàng trên desktop (4 cột: Tên danh mục, Đường dẫn, Trạng thái, Thao tác) và thẻ gọn trên mobile (`< 600px`), thêm ô tìm nhanh theo tên/đường dẫn và nút lọc `Tất cả` / `Đang bật` / `Đang tắt`.
+  - Chuyển form tạo sang `CategoryCreateDialog` thống nhất với `CategoryEditDialog`, giữ nguyên khóa đóng khi đang lưu và xử lý xung đột `expectedVersion` + "Tải dữ liệu mới".
+
+| File | Thay đổi |
+|---|---|
+| `apps/frontend/src/theme/adminTheme.ts` (mới) | Theme con tông sáng dịu riêng cho khu Admin (`adminPalette`, `adminTheme`). |
+| `apps/frontend/src/shared/ui/icons.tsx` | Bổ sung icon SVG nét mảnh cho sidebar Admin, đăng xuất, cửa hàng, thêm mới, làm mới. |
+| `apps/frontend/src/layouts/admin/adminNav.ts` (mới) | Danh sách 6 mục điều hướng Admin và hàm xác định mục đang mở / tiêu đề topbar. |
+| `apps/frontend/src/layouts/AdminLayout.tsx` (mới), `AdminLayout.test.tsx` (mới) | Khung giao diện Admin tách biệt (sidebar, Drawer mobile, topbar, nút Đăng xuất trực tiếp) + 3 ca test. |
+| `apps/frontend/src/app/App.tsx`, `App.test.tsx` | Tách nhánh `/admin/*` khỏi `StoreLayout` sang `AdminLayout`; cập nhật test link Đăng ký & layout Admin. |
+| `apps/frontend/src/layouts/store/StoreHeader.tsx`, `MobileMenu.tsx`, `StoreLayout.test.tsx` | Mở lại link Đăng nhập / Đăng ký / Tài khoản tùy chọn trên cửa hàng + cập nhật test. |
+| `apps/frontend/src/features/auth/pages/AuthPage.tsx` | Mở lại link Đăng ký trên `/login`, chỉnh lời giới thiệu rõ đặt hàng không bắt buộc tài khoản. |
+| `apps/backend/src/modules/dashboard/*` (mới: `dashboard.module.ts`, `admin-dashboard.controller.ts`, `admin-dashboard.service.ts`, `dto/dashboard-query.dto.ts`), `apps/backend/src/app.module.ts` | API `GET /api/v1/admin/dashboard` chỉ dành cho ADMIN, tổng hợp doanh thu/đơn/tồn kho thật từ PostgreSQL. |
+| `apps/backend/test/admin-dashboard.integration.spec.ts` (mới) | 3 ca integration PostgreSQL thật: ACL 401/403, validation 400, tổng hợp 7d/30d/all, cảnh báo kho và allowlist bảo mật. |
+| `apps/frontend/src/features/admin/dashboard/*` (mới: `api/dashboard.api.ts`, `components/StatCard.tsx`, `components/RevenueChart.tsx`), `AdminPage.tsx`, `AdminPage.test.tsx` (mới) | Giao diện trang Tổng quan doanh thu & vận hành + 4 ca test hành vi. |
+| `apps/frontend/src/features/admin/shared/slugify.ts` (mới), `slugify.test.ts` (mới) | Hàm tạo đường dẫn không dấu tiếng Việt + 2 ca unit test. |
+| `apps/frontend/src/features/admin/categories/components/CategoryCreateDialog.tsx` (mới), `CategoryForm.tsx`, `CategoryEditDialog.tsx`, `pages/CategoriesPage.tsx`, `CategoriesPage.test.tsx` | Bảng Danh mục desktop / thẻ mobile, lọc tìm nhanh, hộp thoại tạo mới tự gợi ý slug + 12 ca test. |
+| `apps/frontend/src/features/admin/inventory/pages/InventoryPage.test.tsx` | Cập nhật mock dashboard & nhãn link `Tồn kho` từ trang chủ Admin. |
+| `apps/frontend/e2e/auth.spec.ts`, `categories.spec.ts`, `catalog.spec.ts`, `inventory.spec.ts` | Cập nhật E2E cho header Đăng nhập/Tài khoản, đăng nhập ADMIN vào `AdminLayout`, hộp thoại tạo danh mục và nhãn `Tồn kho`. |
+
+**Data flow:**
+- Đăng nhập & chuyển khu Admin: khách bấm **Đăng nhập** trên cửa hàng (hoặc mở `/login`) → `AuthPage` gửi `POST /api/v1/auth/login` → nếu `role === 'ADMIN'` điều hướng thẳng `/admin` (`PrivateRoute admin` → `AdminLayout` tông dịu tách biệt hoàn toàn); nếu `CUSTOMER` vào `/account`.
+- Dashboard `/admin`: `AdminPage` gọi `GET /api/v1/admin/dashboard?range=7d|30d|all` → `AdminDashboardController` (guards ADMIN + `DashboardQueryDto`) → `AdminDashboardService` truy vấn PostgreSQL (`Order`, `CancellationRequest`, `Product`, `Variant`, `Inventory`, `Category`) → trả JSON allowlist → hiển thị thẻ KPI, biểu đồ SVG, đơn cần chú ý và hàng sắp hết.
+- Danh mục `/admin/categories`: bấm **Thêm danh mục** mở `CategoryCreateDialog` → gõ tên tự gợi ý `slug` qua `slugifyVietnamese` → submit `POST /api/v1/admin/categories` → đóng hộp thoại, invalidate query `['admin-categories']`, cập nhật bảng và đếm lọc tức thì.
+
+**Kiểm tra (lượt mới sau bản sửa cuối):**
+- **TDD RED → GREEN:** xác nhận thất bại trước khi cài đặt cho cả 3 phần: `AD.1` (3 file unit fail), `AD.2` backend (3/3 integration 404) & frontend (`AdminPage.test.tsx` 4/4 fail), `AD.3` (`slugify` + 5 ca dialog/lọc trong `CategoriesPage.test.tsx` fail).
+- **Typecheck & Build:** `./tools/npm.ps1 run typecheck` (0 lỗi cả hai workspace); `./tools/npm.ps1 run build` đạt (cảnh báo Vite chunk >500 kB có sẵn).
+- **Unit test:** tools `10/10`, backend `74/74`, frontend `44/45` file đạt trong lượt full `--maxWorkers=4` (1 fail ở `InventoryPage.test.tsx` do mock cũ `/admin/access` và chữ `'Kho'` — đã sửa và chạy lại `InventoryPage.test.tsx` đạt **26/26**, tổng **570/570** test frontend).
+- **Integration backend:** `test/admin-dashboard.integration.spec.ts` đạt **3/3** trên PostgreSQL `_test` riêng do runner tạo/xóa. *(Chưa chạy lại 20 spec integration cũ không đổi code trong lượt này.)*
+- **E2E thật qua proxy + DB `_test` riêng:** 7 spec (`auth`, `categories`, `catalog`, `inventory`, `products`, `settings`, `admin-orders`) đạt **25/25** (2,6 phút), gồm kiểm tra mobile 390px không tràn ngang. *(Các spec cửa hàng khách không đổi như `cart`, `checkout-quote`, `order-creation` chưa chạy lại trong lượt này.)*
+- **Chưa chạy:** CI GitHub, deploy production, nghiệm thu người dùng trên trình duyệt.
+
+**Giới hạn:** doanh thu trên Dashboard hiện tính trên đơn COD đã giao thành công (`DELIVERED`) vì chưa có module thanh toán `M4.6`; các trang con Admin còn lại (`Sản phẩm`, `Thêm/Sửa sản phẩm`, `Đơn hàng`, `Tồn kho`, `Cài đặt`) chưa đổi bố cục bên trong (sẽ làm lần lượt ở `AD.4`–`AD.7`). Chưa commit/push.
+
+**Còn lại:** người dùng chạy thử `AD.1`–`AD.3` trên trình duyệt local và phản hồi màu sắc/bố cục; sau đó tiếp tục lập kế hoạch chi tiết cho `AD.4` (bảng Sản phẩm có ảnh và bộ lọc) và `AD.5` (Thêm/Sửa sản phẩm 2 cột).
+
+**Dừng chờ người dùng chạy thử; chưa bắt đầu phần tiếp theo.**
+
 ## Ngày 07/11/2026 — M4.5.8.1: Sửa hai lỗi P2 sau review M4.5.8
 
 **Phạm vi đã duyệt:** người dùng giao sửa hai lỗi P2 nêu ở mục review 05/11, giữ nguyên thay đổi M4.5.8. Tiếp tục nhánh `feat/m4.5.8-cancellation-decisions`. **Đã sửa, agent đã kiểm tra local; đã commit và push theo yêu cầu người dùng.**

@@ -8,6 +8,7 @@ export interface VariantInput {
   color: string;
   price: number;
   active: boolean;
+  initialStock?: number;
 }
 export interface ProductInput {
   name: string;
@@ -16,7 +17,7 @@ export interface ProductInput {
   categoryId: string;
   variants: VariantInput[];
 }
-// Saved variants keep their id; a new variant omits it so the backend creates it with inventory 0.
+// Saved variants keep their id; a new variant omits it so the backend creates it (defaulting inventory to 0 unless initialStock is provided).
 export interface VariantUpdateInput extends VariantInput {
   id?: string;
 }
@@ -29,9 +30,10 @@ export interface ProductUpdateInput {
   expectedVersion: number;
 }
 // The backend VariantDto enforces the size allowlist on every write, so variants read back keep the ProductSize type.
-export interface ProductVariant extends VariantInput {
+export interface ProductVariant extends Omit<VariantInput, 'initialStock'> {
   id: string;
   available: number;
+  inventory?: { onHand: number; reserved: number; version: number } | null;
 }
 export interface Product {
   id: string;
@@ -56,9 +58,33 @@ export interface ProductPage {
   pageSize: number;
   total: number;
 }
+export const ADMIN_PRODUCTS_PAGE_SIZE = 24;
+export const ADMIN_PRODUCT_STATUSES = ['DRAFT', 'PUBLISHED', 'HIDDEN'] as const;
+export type AdminProductStatus = (typeof ADMIN_PRODUCT_STATUSES)[number];
+export const ADMIN_PRODUCT_SORTS = ['newest', 'price-asc', 'price-desc'] as const;
+export type AdminProductSort = (typeof ADMIN_PRODUCT_SORTS)[number];
+export interface AdminProductListQuery {
+  page: number;
+  q?: string;
+  categoryId?: string;
+  status?: AdminProductStatus;
+  sort?: AdminProductSort;
+}
+
 export const productsKey = ['admin-products'] as const;
 export const productsApi = {
-  list: (page: number) => request<ProductPage>(`/admin/products?page=${page}&pageSize=24`),
+  list: (query: number | AdminProductListQuery) => {
+    const params = typeof query === 'number' ? { page: query } : query;
+    const search = new URLSearchParams([
+      ['page', String(params.page)],
+      ['pageSize', String(ADMIN_PRODUCTS_PAGE_SIZE)],
+    ]);
+    if (params.q) search.set('q', params.q);
+    if (params.categoryId) search.set('categoryId', params.categoryId);
+    if (params.status) search.set('status', params.status);
+    if (params.sort && params.sort !== 'newest') search.set('sort', params.sort);
+    return request<ProductPage>(`/admin/products?${search.toString()}`);
+  },
   detail: (id: string) => request<Product>(`/admin/products/${encodeURIComponent(id)}`),
   create: (input: ProductInput) => request<Product>('/admin/products', { method: 'POST', body: input }),
   update: (id: string, input: ProductUpdateInput) => request<Product>(`/admin/products/${encodeURIComponent(id)}`, { method: 'PATCH', body: input }),

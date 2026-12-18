@@ -148,7 +148,7 @@ test('a guest order reaches the admin list, which filters and searches it', asyn
     await admin.getByRole('link', { name: 'Đơn hàng', exact: true }).click();
     await expect(admin).toHaveURL(/\/admin\/orders$/);
 
-    const row = admin.getByRole('listitem', { name: code, exact: true });
+    const row = admin.getByRole('row', { name: code, exact: true });
     await expect(row).toContainText('Chờ xác nhận');
     await expect(row).toContainText(RECIPIENT);
     await expect(row).toContainText(PHONE);
@@ -156,12 +156,18 @@ test('a guest order reaches the admin list, which filters and searches it', asyn
     await expect(row).toContainText('2 sản phẩm');
     await expect(row).not.toContainText('Nguyễn Huệ');
 
-    // The filter lives on the URL and survives a reload; an order in another state is filtered out.
-    await admin.getByLabel('Trạng thái').selectOption('CANCELLED');
+    // The status tab filter lives on the URL and survives a reload; an order in another state is filtered out.
+    await admin.getByRole('tab', { name: 'Đã hủy', exact: true }).click();
     await expect(admin).toHaveURL(/status=CANCELLED/);
     await expect(admin.getByText('Không có đơn phù hợp bộ lọc.')).toBeVisible();
     await admin.reload();
-    await expect(admin.getByLabel('Trạng thái')).toHaveValue('CANCELLED');
+    await expect(admin.getByRole('tab', { name: 'Đã hủy', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await admin.getByRole('tab', { name: 'Chờ xác nhận', exact: true }).click();
+    await expect(admin).toHaveURL(/status=PENDING/);
+    await expect(row).toBeVisible();
+    await admin.reload();
+    await expect(admin.getByRole('tab', { name: 'Chờ xác nhận', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(row).toBeVisible();
     await admin.getByRole('button', { name: 'Xóa lọc' }).click();
     await expect(row).toBeVisible();
 
@@ -320,7 +326,7 @@ test('an admin packs a confirmed order and can still cancel it', async ({ page, 
     await admin.reload();
     await expect(admin.getByRole('status', { name: 'Khách xin hủy đơn' })).toContainText(asked);
     await admin.getByRole('link', { name: 'Về danh sách đơn' }).click();
-    await expect(admin.getByRole('listitem', { name: code, exact: true })).toContainText('Khách xin hủy');
+    await expect(admin.getByRole('row', { name: code, exact: true })).toContainText('Khách xin hủy');
     await admin.getByRole('link', { name: code, exact: true }).click();
     await expect(admin.getByRole('status', { name: 'Khách xin hủy đơn' })).toBeVisible();
 

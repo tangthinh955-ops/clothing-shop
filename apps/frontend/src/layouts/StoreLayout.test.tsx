@@ -10,6 +10,7 @@ import { catalogApi, type CatalogCategory } from '../features/catalog/api/catalo
 import * as client from '../shared/api/client';
 
 const admin: User = { id: 'store-admin', name: 'Admin', email: 'store@example.test', role: 'ADMIN', emailVerified: true };
+const shopper: User = { id: 'store-customer', name: 'Khách hàng', email: 'shopper@example.test', role: 'CUSTOMER', emailVerified: true };
 const tees: CatalogCategory = { id: '0b6f2d7e-3c1a-4e8b-9f5d-2a7c9e1b4d60', name: 'Áo thun', slug: 'ao-thun' };
 
 afterEach(() => vi.restoreAllMocks());
@@ -24,7 +25,7 @@ function renderStore(path: string, user: User | null, categories: CatalogCategor
 }
 
 describe('store layout of the real shop', () => {
-  it('shows the shop name and seller details with no demo wording or customer sign-in link', async () => {
+  it('shows the shop name, seller details and an optional sign-in link for guests', async () => {
     renderStore('/shipping', null);
     expect(await screen.findByRole('link', { name: 'ADECY' })).toHaveAttribute('href', '/');
     expect(document.body.textContent).not.toMatch(/demo|dữ liệu giả|giả định/i);
@@ -39,8 +40,15 @@ describe('store layout of the real shop', () => {
     // M4.4.2: guests without their private link reach the order lookup from the footer.
     expect(within(policies).getByRole('link', { name: 'Tra cứu đơn' })).toHaveAttribute('href', '/orders/lookup');
     const header = screen.getByRole('banner');
-    expect(within(header).queryByRole('link', { name: 'Đăng nhập' })).not.toBeInTheDocument();
+    expect(await within(header).findByRole('link', { name: 'Đăng nhập' })).toHaveAttribute('href', '/login');
     expect(within(header).queryByRole('link', { name: 'Tài khoản' })).not.toBeInTheDocument();
+    expect(within(header).queryByRole('link', { name: 'Quản trị' })).not.toBeInTheDocument();
+  });
+
+  it('shows the account link for a signed-in customer without showing admin entry', async () => {
+    renderStore('/shipping', shopper);
+    const header = screen.getByRole('banner');
+    expect(await within(header).findByRole('link', { name: 'Tài khoản' })).toHaveAttribute('href', '/account');
     expect(within(header).queryByRole('link', { name: 'Quản trị' })).not.toBeInTheDocument();
   });
 
@@ -62,9 +70,11 @@ describe('store layout of the real shop', () => {
     expect(document.title).toBe('Không tìm thấy trang | ADECY');
   });
 
-  it('tells visitors the sign-in page is for the shop team, not for tracking orders', async () => {
+  it('tells visitors checkout stays optional without an account on the sign-in page', async () => {
     renderStore('/login', null);
-    expect(await screen.findByText(/Khu vực dành cho quản trị shop/)).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Chào bạn trở lại' })).toBeVisible();
+    expect(screen.getByText(/Khách mua hàng vẫn có thể đặt đơn mà không cần tài khoản/)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Đăng ký' })).toHaveAttribute('href', '/register');
     expect(document.body.textContent).not.toMatch(/theo dõi đơn hàng/);
   });
 

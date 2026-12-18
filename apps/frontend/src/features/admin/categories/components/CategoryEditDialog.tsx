@@ -1,4 +1,4 @@
-import { Alert, Button, Dialog, DialogContent, DialogContentText, DialogTitle, Stack } from '@mui/material';
+import { Alert, Button, Dialog, DialogContent, DialogContentText, DialogTitle, Divider, Stack } from '@mui/material';
 import { useRef, useState } from 'react';
 import { ApiError } from '../../../../shared/api/client';
 import type { Category, CategoryUpdateInput } from '../api/categories.api';
@@ -44,17 +44,22 @@ export function CategoryEditDialog({ category, onSave, onReload, onClose }: Prop
   }
 
   return <Dialog open onClose={close} fullWidth maxWidth="sm" aria-labelledby="edit-category-title" aria-describedby="edit-category-description">
-    <DialogTitle id="edit-category-title">Sửa danh mục</DialogTitle>
+    <DialogTitle id="edit-category-title" sx={{ fontWeight: 700, pb: 1 }}>Sửa danh mục</DialogTitle>
     <DialogContent>
-      <Stack spacing={2.5} sx={{ pt: 1 }}>
-        <DialogContentText id="edit-category-description">
-          Sửa tên, đường dẫn hoặc trạng thái rồi lưu. Tải dữ liệu mới sẽ thay phần đang nhập bằng dữ liệu mới nhất.
+      <Stack spacing={2.5} sx={{ pt: 0.5 }}>
+        <DialogContentText id="edit-category-description" sx={{ color: 'text.secondary' }}>
+          Sửa tên, đường dẫn hoặc trạng thái rồi lưu. Tải dữ liệu mới sẽ thay phần đang nhập bằng bản mới nhất trên máy chủ.
         </DialogContentText>
         {reloadError && <Alert severity="error">{reloadError}</Alert>}
         <CategoryForm key={revision} mode="edit" initialValues={snapshot} disabled={pending}
           onSubmit={(input) => onSave({ ...input, expectedVersion: snapshot.version })}
           onCancel={close} onPendingChange={setBusy} />
-        <Button type="button" variant="text" disabled={pending} onClick={() => { void reload(); }}>Tải dữ liệu mới</Button>
+        <Divider />
+        <Stack direction="row" sx={{ justifyContent: 'flex-start' }}>
+          <Button type="button" variant="text" size="small" disabled={pending} onClick={() => { void reload(); }}>
+            Tải dữ liệu mới
+          </Button>
+        </Stack>
       </Stack>
     </DialogContent>
   </Dialog>;

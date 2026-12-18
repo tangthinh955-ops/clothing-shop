@@ -94,6 +94,8 @@ async function openAdminSettings(page: import('@playwright/test').Page) {
   await page.getByRole('link', { name: 'Cài đặt', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/settings$/);
   await expect(page.getByRole('heading', { name: 'Cài đặt cửa hàng', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Vận chuyển & thanh toán', level: 2 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Tài khoản nhận chuyển khoản (VietQR)', level: 2 })).toBeVisible();
 }
 
 test('admin opens settings from the dashboard, saves new values and survives refresh and mobile', async ({ page }, info) => {

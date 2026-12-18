@@ -23,7 +23,7 @@ function NavLink({ to, label, active }: { to: string; label: string; active: boo
 }
 
 export function StoreHeader() {
-  // Shoppers order without an account, so only a signed-in admin gets an extra link (into the admin area).
+  // Ordering remains guest-friendly; shoppers may optionally sign in or register, while admins jump straight to /admin.
   const user = useCurrentUser();
   const cart = useCart();
   const categories = useCatalogCategories();
@@ -64,7 +64,21 @@ export function StoreHeader() {
               <CartIcon />
             </Badge>
           </IconButton>
-          {user.data?.role === 'ADMIN' && <Link component={RouterLink} to="/admin" sx={{ fontWeight: 500 }}>Quản trị</Link>}
+          {!user.isPending && !user.data && (
+            <Link component={RouterLink} to="/login" sx={{ fontWeight: 500, whiteSpace: 'nowrap', display: { xs: 'none', sm: 'inline' } }}>
+              Đăng nhập
+            </Link>
+          )}
+          {user.data?.role === 'CUSTOMER' && (
+            <Link component={RouterLink} to="/account" sx={{ fontWeight: 500, whiteSpace: 'nowrap', display: { xs: 'none', sm: 'inline' } }}>
+              Tài khoản
+            </Link>
+          )}
+          {user.data?.role === 'ADMIN' && (
+            <Link component={RouterLink} to="/admin" sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
+              Quản trị
+            </Link>
+          )}
         </Stack>
       </Stack>
     </Container>

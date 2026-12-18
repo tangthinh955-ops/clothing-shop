@@ -1,7 +1,6 @@
-import { Alert, Box, Button, Paper, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Stack, Typography } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
-import { Link } from 'react-router';
 import { ApiError } from '../../../../shared/api/client';
 import { pageTitle } from '../../../../shared/shop';
 import { settingsApi, settingsKey, type AdminSettings, type SettingsUpdateInput } from '../api/settings.api';
@@ -48,20 +47,24 @@ export function SettingsPage() {
     } finally { finish(); }
   }
 
-  return <Box sx={{ maxWidth: 760, mx: 'auto', py: { xs: 4, md: 6 } }}>
+  return <Stack spacing={3} sx={{ minWidth: 0 }}>
     <title>{pageTitle('Cài đặt | Quản trị')}</title>
-    <Button component={Link} to="/admin" sx={{ mb: 2 }}>Về quản trị</Button>
-    <Typography component="h1" variant="h3" sx={{ mb: 3 }}>Cài đặt cửa hàng</Typography>
-    {settings.isPending && <Typography role="status">Đang tải cài đặt…</Typography>}
-    {settings.isError && <Stack spacing={2} sx={{ mb: 3 }}>
-      <Alert severity="error">{settings.error instanceof ApiError ? settings.error.message : 'Chưa tải được cài đặt. Vui lòng thử lại.'}</Alert>
-      {!data && <Box><Button variant="outlined" disabled={operation !== null || settings.isFetching}
-        onClick={() => { void reloadConfiguration(); }}>Tải lại cài đặt</Button></Box>}
+    <Box>
+      <Typography component="h1" variant="h3">Cài đặt cửa hàng</Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+        Thiết lập phí giao hàng, hạn thanh toán và tài khoản nhận chuyển khoản VietQR.
+      </Typography>
+    </Box>
+    {settings.isPending && <Typography role="status" color="text.secondary">Đang tải cài đặt…</Typography>}
+    {settings.isError && <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
+      <Alert severity="error" sx={{ width: '100%' }}>
+        {settings.error instanceof ApiError ? settings.error.message : 'Chưa tải được cài đặt. Vui lòng thử lại.'}
+      </Alert>
+      {!data && <Button variant="outlined" disabled={operation !== null || settings.isFetching}
+        onClick={() => { void reloadConfiguration(); }}>Tải lại cài đặt</Button>}
     </Stack>}
-    {settings.isFetching && data && <Typography role="status">Đang tải cấu hình mới…</Typography>}
-    {data && <Paper square elevation={0} sx={{ p: { xs: 2.5, sm: 4 } }}>
-      <SettingsForm key={formEpoch} snapshot={data} disabled={operation !== null} onSave={save}
-        onDiscardReload={() => { void reloadConfiguration(); }} />
-    </Paper>}
-  </Box>;
+    {settings.isFetching && data && <Typography role="status" color="text.secondary">Đang tải cấu hình mới…</Typography>}
+    {data && <SettingsForm key={formEpoch} snapshot={data} disabled={operation !== null} onSave={save}
+      onDiscardReload={() => { void reloadConfiguration(); }} />}
+  </Stack>;
 }

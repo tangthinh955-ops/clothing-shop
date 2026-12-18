@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { hash } from 'argon2';
 import { randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -64,10 +65,10 @@ test('register, verify, login, refresh session, reset and logout through the rea
   await expect(page.getByRole('heading', { name: 'Tài khoản của bạn' })).toBeVisible();
   await expect(page.getByText('Email đã được xác minh.', { exact: true })).toBeVisible();
   await page.goto('/shop');
-  // Shoppers order without an account: the store header offers no customer account link, signed in or not.
+  // Optional customer account (AD.1): signed-in customer sees "Tài khoản" in header, never "Quản trị".
   await expect(page.getByRole('navigation', { name: 'Điều hướng chính' }).getByRole('link', { name: 'Tất cả sản phẩm', exact: true })).toBeVisible();
-  await expect(page.getByRole('navigation', { name: 'Điều hướng chính' }).getByRole('link', { name: 'Tài khoản', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Tạo tài khoản', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Tài khoản', exact: true })).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Quản trị', exact: true })).toHaveCount(0);
   await page.goto('/register');
   await expect(page).toHaveURL(`${base}/account`);
   await page.goto('/login');
@@ -94,8 +95,42 @@ test('register, verify, login, refresh session, reset and logout through the rea
   await expect(page).toHaveURL(`${base}/login`);
   await page.goto('/shop');
   await expect(page.getByRole('navigation', { name: 'Điều hướng chính' }).getByRole('link', { name: 'Tất cả sản phẩm', exact: true })).toBeVisible();
-  await expect(page.getByRole('navigation', { name: 'Điều hướng chính' }).getByRole('link', { name: 'Đăng nhập', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Tài khoản', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Đăng nhập', exact: true })).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Tài khoản', exact: true })).toHaveCount(0);
+  await page.getByRole('banner').getByRole('link', { name: 'Đăng nhập', exact: true }).click();
+  await expect(page).toHaveURL(`${base}/login`);
+  await expect(page.getByRole('link', { name: 'Đăng ký', exact: true })).toHaveAttribute('href', '/register');
+});
+
+test('admin login redirects straight into the dedicated admin layout and dashboard, and signs out cleanly', async ({ page }) => {
+  const adminEmail = `e2e-admin-${randomUUID()}@example.test`;
+  identities.add(adminEmail);
+  const { PrismaService } = await import('../../backend/dist/modules/prisma/prisma.service.js');
+  const { readEnvironment } = await import('../../backend/dist/config/environment.js');
+  const db = new PrismaService(readEnvironment(process.env));
+  try {
+    await db.user.create({
+      data: { email: adminEmail, name: 'Admin E2E', role: 'ADMIN', passwordHash: await hash(password), emailVerifiedAt: new Date() },
+    });
+  } finally { await db.$disconnect(); }
+
+  await page.goto('/login');
+  await page.getByLabel('Email', { exact: true }).fill(adminEmail);
+  await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  await expect(page).toHaveURL(`${base}/admin`);
+  await expect(page.getByRole('heading', { name: 'Tổng quan', level: 1 })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Điều hướng quản trị' })).toBeVisible();
+  // Dedicated admin shell must not render storefront cart or footer.
+  await expect(page.getByRole('button', { name: /giỏ hàng/i })).toHaveCount(0);
+  await expect(page.getByRole('contentinfo')).toHaveCount(0);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  await page.getByRole('button', { name: 'Đăng xuất', exact: true }).first().click();
+  await expect(page).toHaveURL(`${base}/login`);
 });
 
 test('mobile login has labels, keyboard focus and no horizontal overflow', async ({ page }, info) => {

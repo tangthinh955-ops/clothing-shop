@@ -2,6 +2,7 @@ import { Box, Divider, Drawer, IconButton, Link, Stack, Typography } from '@mui/
 import { Link as RouterLink } from 'react-router';
 import { SHOP_NAME } from '../../shared/shop';
 import { CloseIcon } from '../../shared/ui/icons';
+import { useCurrentUser } from '../../features/auth/hooks/useCurrentUser';
 import { allProductsLabel, supportLinks } from './storeLinks';
 import { categoryHref, useCatalogCategories } from '../../features/catalog/hooks/useCatalogCategories';
 
@@ -20,6 +21,7 @@ function SectionTitle({ children }: { children: string }) {
 
 export function MobileMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
   const categories = useCatalogCategories();
+  const user = useCurrentUser();
   return <Drawer open={open} onClose={onClose} slotProps={{ paper: { sx: { width: 'min(320px, 85vw)' } } }}>
     <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', px: 2, minHeight: 56 }}>
       <Typography sx={{ fontWeight: 700, letterSpacing: '.08em' }}>{SHOP_NAME.toUpperCase()}</Typography>
@@ -33,6 +35,16 @@ export function MobileMenu({ open, onClose }: { open: boolean; onClose: () => vo
         <MenuLink key={category.id} to={categoryHref(category.id)} label={category.name} onClose={onClose} />)}
       <SectionTitle>Hỗ trợ khách hàng</SectionTitle>
       {supportLinks.map((item) => <MenuLink key={item.to} to={item.to} label={item.label} onClose={onClose} />)}
+      <SectionTitle>Tài khoản</SectionTitle>
+      {!user.isPending && !user.data && <>
+        <MenuLink to="/login" label="Đăng nhập" onClose={onClose} />
+        <MenuLink to="/register" label="Đăng ký" onClose={onClose} />
+      </>}
+      {user.data?.role === 'CUSTOMER' && <MenuLink to="/account" label="Tài khoản" onClose={onClose} />}
+      {user.data?.role === 'ADMIN' && <>
+        <MenuLink to="/admin" label="Quản trị" onClose={onClose} />
+        <MenuLink to="/account" label="Tài khoản" onClose={onClose} />
+      </>}
     </Box>
   </Drawer>;
 }

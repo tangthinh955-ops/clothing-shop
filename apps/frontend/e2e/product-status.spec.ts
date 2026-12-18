@@ -121,6 +121,7 @@ test('admin publishes only a ready, saved product; hide and republish follow pub
 
   await page.goto('/admin/products');
   await page.getByRole('link', { name: `Quản lý ${productName}`, exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Sửa sản phẩm đã ẩn', level: 1 })).toBeVisible();
   await expect(page.getByText('Đã ẩn', { exact: true })).toBeVisible();
   // Let the page finish loading categories first, so it still believes the category is active; the server must recheck and refuse.
   await expect(page.getByText('Chưa đạt', { exact: true })).toHaveCount(0);

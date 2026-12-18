@@ -71,7 +71,7 @@ test('admin searches real inventory by SKU/name, persists URL pagination and rea
   await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await expect(page).toHaveURL(/\/admin$/);
-  await page.getByRole('link', { name: 'Kho', exact: true }).click();
+  await page.getByRole('link', { name: 'Tồn kho', exact: true }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   const search = page.getByLabel('Tìm theo SKU hoặc tên sản phẩm', { exact: true });
   await search.fill(longSku.toLowerCase());
@@ -105,6 +105,20 @@ test('admin searches real inventory by SKU/name, persists URL pagination and rea
   await search.press('Enter');
   await expect(page.getByText('Không có SKU khớp từ khóa tìm kiếm.', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await search.fill(longSku.toLowerCase());
+  await page.getByRole('button', { name: 'Tìm kiếm', exact: true }).click();
+  const desktopTable = page.getByRole('table', { name: 'Bảng tồn kho' });
+  await expect(desktopTable.getByRole('columnheader', { name: 'Tồn thực có', exact: true })).toBeVisible();
+  await expect(desktopTable.getByRole('columnheader', { name: 'Đang giữ', exact: true })).toBeVisible();
+  await expect(desktopTable.getByRole('columnheader', { name: 'Còn bán', exact: true })).toBeVisible();
+  const desktopRow = desktopTable.getByRole('row', { name: longSku, exact: true });
+  await expect(desktopRow).toBeVisible();
+  await expect(desktopRow).toContainText('12');
+  await expect(desktopRow).toContainText('2');
+  await expect(desktopRow).toContainText('10');
+
   if (!db) throw new Error('Missing test database');
   const persisted = await db.inventory.findFirstOrThrow({ where: { variant: { sku: longSku } } });
   expect(persisted).toMatchObject({ onHand: 12, reserved: 2, version: 0 });
@@ -120,7 +134,7 @@ test('admin can retry a failed inventory read', async ({ page }) => {
   await page.goto(`/admin/inventory?q=${longSku}`);
   await expect(page.getByRole('alert')).toContainText('Không thể kết nối');
   await page.getByRole('button', { name: 'Tải lại tồn kho', exact: true }).click();
-  await expect(page.getByRole('listitem', { name: longSku, exact: true })).toBeVisible();
+  await expect(page.getByRole('row', { name: longSku, exact: true })).toBeVisible();
 });
 
 test('guest and CUSTOMER cannot enter inventory or read its API', async ({ page }) => {

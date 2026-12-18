@@ -1,4 +1,4 @@
-import { Alert, Button, CircularProgress, Link, Stack } from '@mui/material';
+import { Alert, Button, CircularProgress, Link, Stack, Typography } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link as RouterLink, Navigate, useNavigate } from 'react-router';
@@ -9,8 +9,8 @@ import { currentUserKey, useCurrentUser } from '../hooks/useCurrentUser';
 import { useLinkToken } from '../hooks/useLinkToken';
 
 const copy = {
-  login: ['Chào bạn trở lại', 'Khu vực dành cho quản trị shop. Khách đặt hàng không cần tài khoản.'],
-  register: ['Tạo tài khoản', 'Khách đặt hàng không cần tài khoản.'],
+  login: ['Chào bạn trở lại', 'Đăng nhập tài khoản ADECY. Khách mua hàng vẫn có thể đặt đơn mà không cần tài khoản.'],
+  register: ['Tạo tài khoản', 'Đăng ký tùy chọn tại ADECY. Bạn vẫn có thể đặt hàng ngay mà không cần tài khoản.'],
   forgot: ['Quên mật khẩu?', 'Nhập email tài khoản. Chúng tôi sẽ gửi hướng dẫn đặt lại.'],
   reset: ['Mật khẩu mới', 'Chọn mật khẩu riêng cho tài khoản của bạn.'],
 } as const;
@@ -60,8 +60,13 @@ function AuthContent({ mode, token }: { mode: AuthMode; token: string }) {
       : mode === 'reset' && !token ? <Alert severity="warning">Liên kết chưa có mã hợp lệ. Hãy yêu cầu một liên kết mới.</Alert>
       : <AuthForm mode={mode} onSubmit={submit} />}
     <Stack spacing={1.5}>
-      {/* Shoppers order without an account, so the login page no longer advertises sign-up; /register stays reachable. */}
-      {mode === 'login' && <Link component={RouterLink} to="/forgot-password">Quên mật khẩu?</Link>}
+      {mode === 'login' && <>
+        <Typography variant="body2" color="text.secondary">
+          Chưa có tài khoản?{' '}
+          <Link component={RouterLink} to="/register" sx={{ fontWeight: 600, color: 'text.primary' }}>Đăng ký</Link>
+        </Typography>
+        <Link component={RouterLink} to="/forgot-password">Quên mật khẩu?</Link>
+      </>}
       {mode !== 'login' && <Link component={RouterLink} to="/login">Trở lại đăng nhập</Link>}
       {(mode === 'register' || mode === 'reset') && <Link component={RouterLink} to="/forgot-password">Yêu cầu liên kết đặt lại mật khẩu</Link>}
     </Stack>

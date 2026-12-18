@@ -67,7 +67,23 @@ describe('admin order detail', () => {
     expect(history.getByText(/Chờ xác nhận → Đã xác nhận/)).toBeVisible();
     expect(history.getByText(/Admin Thử/)).toBeVisible();
     expect(history.getByText(/Đã gọi khách/)).toBeVisible();
+    const actions = within(screen.getByRole('region', { name: 'Xử lý đơn hàng' }));
+    expect(actions.getByRole('button', { name: 'Đóng gói' })).toBeVisible();
+    expect(actions.getByRole('button', { name: 'Hủy đơn' })).toBeVisible();
     expect(within(screen.getByRole('main')).getByRole('link', { name: 'Về danh sách đơn' })).toHaveAttribute('href', '/admin/orders');
+  });
+
+  it('shows the action panel for pending bank-transfer orders (cancelable) and hides it for terminal states', async () => {
+    renderPage(() => Promise.resolve({ ...order, status: 'PENDING', method: 'BANK_TRANSFER', version: 0 }));
+    const actions = within(await screen.findByRole('region', { name: 'Xử lý đơn hàng' }));
+    expect(actions.getByRole('button', { name: 'Hủy đơn' })).toBeVisible();
+    expect(actions.queryByRole('button', { name: 'Xác nhận đơn' })).not.toBeInTheDocument();
+  });
+
+  it.each(['DELIVERED', 'CANCELLED', 'DELIVERY_FAILED', 'RETURNED_TO_SHOP'] as const)('omits the action panel for terminal %s status', async (status) => {
+    renderPage(() => Promise.resolve({ ...order, status }));
+    await screen.findByRole('heading', { name: order.code, level: 1 });
+    expect(screen.queryByRole('region', { name: 'Xử lý đơn hàng' })).not.toBeInTheDocument();
   });
 
   it('leaves out contact lines the order does not have', async () => {

@@ -123,7 +123,9 @@ describe('admin settings page', () => {
     expect(screen.getByLabelText('Số tài khoản')).toHaveValue('12345678');
     expect(screen.getByLabelText('Tên chủ tài khoản')).toHaveValue('CONG TY THU');
     expect(screen.getByText(/báo giá và đơn hàng đã tạo giữ nguyên/)).toHaveTextContent('phiên bản 2');
-    expect(screen.getByRole('link', { name: 'Về quản trị' })).toHaveAttribute('href', '/admin');
+    expect(screen.queryByRole('link', { name: 'Về quản trị' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Vận chuyển & thanh toán' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Tài khoản nhận chuyển khoản (VietQR)' })).toBeVisible();
   });
 
   it('saves through PATCH /admin/settings and adopts the server response as the new baseline', async () => {
@@ -199,7 +201,7 @@ describe('admin settings page', () => {
       .mockResolvedValueOnce(savedSettings);
     renderPage();
     // Wait for the session check to finish and the page to mount; the settings query stays pending.
-    await screen.findByText('Về quản trị');
+    await screen.findByRole('heading', { name: 'Cài đặt cửa hàng' });
     expect(screen.getByText('Đang tải cài đặt…')).toHaveAttribute('role', 'status');
     await act(async () => { rejectRequest(new client.ApiError('NETWORK_ERROR', 'Không thể kết nối. Vui lòng kiểm tra mạng và thử lại.', 0)); });
     expect(await screen.findByText('Không thể kết nối. Vui lòng kiểm tra mạng và thử lại.')).toBeVisible();
