@@ -8,6 +8,8 @@ import { CART_LINES_LIMIT, CART_QUANTITY_LIMIT } from '../products/cart-products
 import { canonicalizeOrderCommand, generateLookupToken, generateOrderCode, hashOrderCommand,
   lookupTokenHash, type OrderCommand } from './order-command.js';
 import { OrderNotificationsService } from './order-notifications.service.js';
+import { buildVietQrPayload, generateVietQrSvgDataUrl } from '../payments/vietqr.util.js';
+import type { VietQrView } from '../payments/payments.types.js';
 
 const CREATE_SCOPE = 'orders.create';
 const KEY_PATTERN = /^[A-Za-z0-9_-]{16,120}$/;
@@ -21,13 +23,15 @@ const MAX_DEADLOCK_RETRIES = 2;
 export interface OrderConfirmationView {
   code: string;
   status: 'PENDING';
-  method: 'COD';
+  method: 'COD' | 'BANK_TRANSFER';
   currency: 'VND';
+  bankDeadlineAt: string | null;
   items: Array<{ variantId: string; productName: string; sku: string; size: string; color: string;
     unitPriceVnd: number; quantity: number; lineTotalVnd: number }>;
   subtotal: number;
   shippingFee: number;
   total: number;
+  vietQr?: VietQrView | null;
 }
 
 export interface CreateOrderResult {
@@ -87,8 +91,8 @@ export class OrderCreationService {
     if (!input.key || !KEY_PATTERN.test(input.key)) {
       throw new BadRequestException({ code: 'VALIDATION_ERROR', message: 'Cần Idempotency-Key hợp lệ.' });
     }
-    if (input.dto.method !== 'COD') {
-      throw new BadRequestException({ code: 'VALIDATION_ERROR', message: 'Hiện chỉ hỗ trợ thanh toán khi nhận hàng (COD).' });
+    if (input.dto.method !== 'COD' && input.dto.method !== 'BANK_TRANSFER') {
+      throw new BadRequestException({ code: 'VALIDATION_ERROR', message: 'Phương thức thanh toán chưa hợp lệ.' });
     }
     if (input.dto.items.length === 0) throw invalid('Giỏ hàng trống.');
     const command = canonicalizeOrderCommand(input.dto);
@@ -106,7 +110,38 @@ export class OrderCreationService {
         const result = await this.db.$transaction(async (tx) => this.createInTx(tx, { identity, key: input.key!, requestHash, command }),
           { isolationLevel: 'ReadCommitted', timeout: 15000, maxWait: 5000 });
         // Only the request that committed the order sends; the customer never waits on the mail.
-        if (!result.replay) void this.notifications.dispatchOrderCreated(result.order.code);
+        if (!result.replay) {
+          void this.notifications.dispatchOrderCreated(result.order.code);
+          if (command.contact.email) {
+            void this.notifications.dispatchCustomerEvent(result.order.code, 'order.created.customer');
+          }
+        }
+        if (result.order.method === 'BANK_TRANSFER' && result.order.bankDeadlineAt) {
+          const bank = await this.settings.bankConfigInTx(this.db);
+          if (bank) {
+            const payload = buildVietQrPayload({
+              bankBin: bank.bankBin,
+              bankAccountNumber: bank.bankAccountNumber,
+              amountVnd: result.order.total,
+              content: result.order.code,
+            });
+            const svgDataUrl = await generateVietQrSvgDataUrl(payload);
+            result.order = {
+              ...result.order,
+              vietQr: {
+                payload,
+                svgDataUrl,
+                bankName: bank.bankName,
+                bankBin: bank.bankBin,
+                bankAccountNumber: bank.bankAccountNumber,
+                bankAccountName: bank.bankAccountName,
+                amountVnd: result.order.total,
+                content: result.order.code,
+                deadlineAt: result.order.bankDeadlineAt,
+              },
+            };
+          }
+        }
         return result;
       } catch (error) {
         // A colliding guest-visible code is meaningless randomness: retry with a fresh code. Every
@@ -142,7 +177,7 @@ export class OrderCreationService {
     if (recorded) return this.replayResult(recorded, input.requestHash);
 
     const quote = await tx.checkoutQuote.findUnique({ where: { id: input.command.quoteId } });
-    if (!quote || quote.method !== 'COD') {
+    if (!quote || quote.method !== input.command.method) {
       throw quoteChanged('Báo giá không còn hợp lệ. Hãy lấy báo giá mới.');
     }
     const snapshot = quote.items as Array<{ variantId: string; productName: string; sku: string; size: string;
@@ -161,6 +196,9 @@ export class OrderCreationService {
     await tx.$queryRaw<Array<{ id: string }>>
       `SELECT id FROM variants WHERE id IN (${Prisma.join(snapshot.map((item) => item.variantId))}) ORDER BY id FOR UPDATE`;
     const config = await this.settings.currentInTx(tx);
+    if (input.command.method === 'BANK_TRANSFER' && !config.bankTransferAvailable) {
+      throw invalid('Chuyển khoản ngân hàng hiện chưa khả dụng. Vui lòng chọn COD hoặc thử lại sau.');
+    }
     // quote.money columns are Decimal(14,0) integers — compare and expose through Number().
     if (config.shippingFeeVnd !== Number(quote.shippingFeeVnd) || config.version !== quote.settingsVersion) {
       throw quoteChanged('Giá hoặc phí đã thay đổi so với báo giá. Hãy lấy báo giá mới.');
@@ -205,15 +243,18 @@ export class OrderCreationService {
     }
 
     // Snapshot discipline: money comes from the re-verified quote, contact/address from the command.
+    const bankDeadlineAt = input.command.method === 'BANK_TRANSFER'
+      ? new Date(dbNow.getTime() + config.bankDeadlineMinutes * 60000)
+      : null;
     const lookupToken = generateLookupToken();
     const order = await tx.order.create({ data: {
       code: generateOrderCode(), status: 'PENDING', source: 'WEB', userId: null, quoteId: quote.id,
       recipientName: input.command.contact.name, phone: input.command.contact.phone,
       email: input.command.contact.email, province: input.command.address.province,
       district: input.command.address.district, ward: input.command.address.ward,
-      addressLine: input.command.address.addressLine, note: input.command.note, method: 'COD', currency: 'VND',
+      addressLine: input.command.address.addressLine, note: input.command.note, method: input.command.method, currency: 'VND',
       subtotalVnd: quote.subtotalVnd, shippingFeeVnd: quote.shippingFeeVnd, totalVnd: quote.totalVnd,
-      settingsVersion: config.version, lookupTokenHash: lookupTokenHash(lookupToken), version: 0,
+      settingsVersion: config.version, bankDeadlineAt, lookupTokenHash: lookupTokenHash(lookupToken), version: 0,
       items: { create: snapshot.map((item) => ({ variantId: item.variantId, productName: item.productName,
         sku: item.sku, size: item.size, color: item.color, unitPriceVnd: item.unitPriceVnd,
         quantity: item.quantity, lineTotalVnd: item.lineTotalVnd })) },
@@ -221,9 +262,12 @@ export class OrderCreationService {
     } });
 
     // Holding stock is the only inventory touch, through the standard operations service.
+    const reserveReason = input.command.method === 'BANK_TRANSFER'
+      ? `Đặt hàng chuyển khoản ${order.code}`
+      : `Đặt hàng COD ${order.code}`;
     await this.inventory.reserve(tx, `order:${order.id}:reserve`,
       snapshot.map((item) => ({ variantId: item.variantId, quantity: item.quantity })),
-      { type: 'GUEST' }, `Đặt hàng COD ${order.code}`);
+      { type: 'GUEST' }, reserveReason);
 
     // The reserve may have waited on a locked inventory row: re-check expiry against the real clock
     // before committing the command record, so a quote that expired during that wait rolls back
@@ -234,8 +278,10 @@ export class OrderCreationService {
     }
 
     await this.notifications.enqueueOrderCreated(tx, order.id);
+    await this.notifications.enqueueCustomerEvent(tx, 'order.created.customer', order.id, input.command.contact.email);
 
-    const view: OrderConfirmationView = { code: order.code, status: 'PENDING', method: 'COD', currency: 'VND',
+    const view: OrderConfirmationView = { code: order.code, status: 'PENDING', method: input.command.method, currency: 'VND',
+      bankDeadlineAt: bankDeadlineAt ? bankDeadlineAt.toISOString() : null,
       items: snapshot, subtotal: Number(quote.subtotalVnd), shippingFee: Number(quote.shippingFeeVnd),
       total: Number(quote.totalVnd) };
     await tx.idempotencyRecord.create({ data: { scope: CREATE_SCOPE, identity: input.identity, key: input.key,

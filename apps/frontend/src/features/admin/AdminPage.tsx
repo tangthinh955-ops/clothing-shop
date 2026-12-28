@@ -1,4 +1,4 @@
-import { Alert, Box, Button, Chip, Divider, Link as MuiLink, Paper, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Divider, Link as MuiLink, Paper, Stack, Typography } from '@mui/material';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -7,11 +7,15 @@ import { pageTitle } from '../../shared/shop';
 import { PlusIcon, RefreshIcon } from '../../shared/ui/icons';
 import { adminPalette } from '../../theme/adminTheme';
 import { formatMoney } from '../catalog/catalogFormat';
-import { ORDER_STATUS_LABELS } from '../orders/orderStatusLabels';
 import { dashboardApi, dashboardKey, type DashboardRange } from './dashboard/api/dashboard.api';
 import { RevenueChart } from './dashboard/components/RevenueChart';
 import { StatCard } from './dashboard/components/StatCard';
+import { OrderStatusChip } from './orders/components/OrderStatusChip';
 import { formatOrderTime } from './orders/orderLabels';
+import { AdminErrorState } from './shared/components/AdminErrorState';
+import { AdminLoadingState } from './shared/components/AdminLoadingState';
+import { AdminPageHeader } from './shared/components/AdminPageHeader';
+import { CancelRequestBadge, StockBadge } from './shared/components/StatusBadge';
 
 const RANGE_OPTIONS: readonly { value: DashboardRange; label: string }[] = [
   { value: '7d', label: '7 ngày' },
@@ -33,55 +37,50 @@ export function AdminPage() {
   return <Stack spacing={3}>
     <title>{pageTitle('Tổng quan | Quản trị')}</title>
 
-    <Stack direction={{ xs: 'column', sm: 'row' }} useFlexGap sx={{ justifyContent: 'space-between', alignItems: { sm: 'center' }, gap: 2 }}>
-      <Box>
-        <Typography component="h1" variant="h3">Tổng quan</Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-          Theo dõi doanh thu, đơn cần xử lý và tình trạng tồn kho của cửa hàng.
-        </Typography>
-      </Box>
-      <Stack direction="row" useFlexGap sx={{ gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
-        <Stack direction="row" role="group" aria-label="Chọn khoảng thời gian" useFlexGap sx={{
-          p: 0.5, borderRadius: '10px', bgcolor: 'background.paper', border: `1px solid ${adminPalette.border}`,
-          flexWrap: 'wrap', gap: 0.5, maxWidth: '100%',
-        }}>
-          {RANGE_OPTIONS.map((option) => {
-            const selected = range === option.value;
-            return <Button
-              key={option.value}
-              size="small"
-              variant={selected ? 'contained' : 'text'}
-              color={selected ? 'primary' : 'inherit'}
-              aria-pressed={selected}
-              onClick={() => setRange(option.value)}
-              sx={{ minHeight: 34, px: 1.5, borderRadius: '7px', color: selected ? '#ffffff' : 'text.secondary' }}
-            >
-              {option.label}
-            </Button>;
-          })}
+    <AdminPageHeader
+      title="Tổng quan"
+      subtitle="Theo dõi doanh thu, đơn cần xử lý và tình trạng tồn kho của cửa hàng."
+      actions={
+        <Stack direction="row" useFlexGap sx={{ gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
+          <Stack direction="row" role="group" aria-label="Chọn khoảng thời gian" useFlexGap sx={{
+            p: 0.5, borderRadius: '10px', bgcolor: 'background.paper', border: `1px solid ${adminPalette.border}`,
+            flexWrap: 'wrap', gap: 0.5, maxWidth: '100%',
+          }}>
+            {RANGE_OPTIONS.map((option) => {
+              const selected = range === option.value;
+              return <Button
+                key={option.value}
+                size="small"
+                variant={selected ? 'contained' : 'text'}
+                color={selected ? 'primary' : 'inherit'}
+                aria-pressed={selected}
+                onClick={() => setRange(option.value)}
+                sx={{ px: 1.5, borderRadius: '7px', color: selected ? 'primary.contrastText' : 'text.secondary' }}
+              >
+                {option.label}
+              </Button>;
+            })}
+          </Stack>
+          <Button variant="outlined" size="small" disabled={dashboard.isFetching}
+            startIcon={<RefreshIcon sx={{ fontSize: 17 }} />}
+            onClick={() => { void dashboard.refetch(); }}>
+            Làm mới
+          </Button>
         </Stack>
-        <Button variant="outlined" size="small" disabled={dashboard.isFetching}
-          startIcon={<RefreshIcon sx={{ fontSize: 17 }} />}
-          onClick={() => { void dashboard.refetch(); }}>
-          Làm mới
-        </Button>
-      </Stack>
-    </Stack>
+      }
+    />
 
     {dashboard.isPending && (
-      <Paper elevation={0} sx={{ p: 4 }}>
-        <Typography role="status" color="text.secondary">Đang tải số liệu tổng quan…</Typography>
-      </Paper>
+      <AdminLoadingState label="Đang tải tổng quan…" variant="cards" />
     )}
 
     {dashboard.isError && (
-      <Alert severity="error" action={
-        <Button color="inherit" size="small" disabled={dashboard.isFetching} onClick={() => { void dashboard.refetch(); }}>
-          Tải lại tổng quan
-        </Button>
-      }>
-        {dashboard.error instanceof ApiError ? dashboard.error.message : 'Chưa tải được dữ liệu tổng quan. Vui lòng thử lại.'}
-      </Alert>
+      <AdminErrorState
+        message={dashboard.error instanceof ApiError ? dashboard.error.message : 'Chưa tải được dữ liệu tổng quan. Vui lòng thử lại.'}
+        retryLabel="Tải lại tổng quan"
+        onRetry={() => { void dashboard.refetch(); }}
+        retrying={dashboard.isFetching}
+      />
     )}
 
     {data && <>
@@ -95,6 +94,22 @@ export function AdminPage() {
         </Alert>
       )}
 
+      {(data.attention.failedEmailDeliveriesCount ?? 0) > 0 && (
+        <Alert severity="warning">
+          Có {data.attention.failedEmailDeliveriesCount} email thông báo đơn hàng gửi thất bại sau nhiều lần thử. Kiểm tra cấu hình gửi thư hoặc nhật ký máy chủ.
+        </Alert>
+      )}
+
+      {(data.attention.openRefundObligationsCount ?? 0) > 0 && (
+        <Alert severity="warning" action={
+          <Button component={Link} to="/admin/orders" color="inherit" size="small">
+            Xem đơn hàng
+          </Button>
+        }>
+          Có {data.attention.openRefundObligationsCount} khoản nghĩa vụ hoàn tiền đang chờ xử lý.
+        </Alert>
+      )}
+
       <Box sx={{
         display: 'grid',
         gap: 2,
@@ -102,21 +117,34 @@ export function AdminPage() {
       }}>
         <StatCard
           label="Doanh thu đã giao"
-          value={formatMoney(data.summary.deliveredRevenueVnd)}
-          caption={`${data.summary.deliveredOrdersCount} đơn giao thành công`}
+          value={formatMoney(
+            data.summary.deliveredGoodsRevenueVnd !== undefined && data.summary.deliveredShippingFeeVnd !== undefined
+              ? data.summary.deliveredGoodsRevenueVnd
+              : data.summary.deliveredRevenueVnd,
+          )}
+          caption={
+            data.summary.deliveredGoodsRevenueVnd !== undefined && data.summary.deliveredShippingFeeVnd !== undefined
+              ? `${data.summary.deliveredOrdersCount} đơn hoàn thành · Phí giao: ${formatMoney(data.summary.deliveredShippingFeeVnd)}`
+              : `${data.summary.deliveredOrdersCount} đơn giao thành công`
+          }
           tone="primary"
+          to="/admin/orders?status=DELIVERED"
         />
         <StatCard
           label="Đơn đang xử lý"
           value={formatMoney(data.summary.inProgressValueVnd)}
           caption={`${data.summary.inProgressOrdersCount} đơn chưa hoàn tất`}
           tone="info"
+          to="/admin/orders?status=PENDING"
         />
         <StatCard
           label="Cần xử lý ngay"
           value={`${data.attention.pendingOrdersCount + data.attention.pendingCancellationRequestsCount} việc`}
           caption={`${data.attention.pendingOrdersCount} chờ xác nhận · ${data.attention.pendingCancellationRequestsCount} xin hủy`}
           tone={data.attention.pendingOrdersCount + data.attention.pendingCancellationRequestsCount > 0 ? 'warning' : 'primary'}
+          to={data.attention.pendingCancellationRequestsCount > 0
+            ? '/admin/orders?hasCancelRequest=true'
+            : '/admin/orders?status=PENDING'}
         />
         <StatCard
           label="Sắp hết hàng"
@@ -125,6 +153,9 @@ export function AdminPage() {
             ? `Trong đó ${data.attention.outOfStockVariantsCount} SKU đã hết (≤ 3 cái)`
             : 'Biến thể đang bán có tồn ≤ 3'}
           tone={data.attention.outOfStockVariantsCount > 0 ? 'error' : 'warning'}
+          to={data.attention.outOfStockVariantsCount > 0
+            ? '/admin/inventory?stockState=out'
+            : '/admin/inventory?stockState=low'}
         />
       </Box>
 
@@ -132,10 +163,16 @@ export function AdminPage() {
         <Paper component="section" aria-labelledby="dashboard-revenue-title" elevation={0} sx={{ p: { xs: 2.5, sm: 3 }, minWidth: 0 }}>
           <Stack spacing={0.5} sx={{ mb: 2 }}>
             <Typography id="dashboard-revenue-title" component="h2" variant="h6">
-              {range === '7d' ? 'Doanh thu 7 ngày gần nhất' : 'Doanh thu 30 ngày gần nhất'}
+              {range === '7d'
+                ? 'Doanh thu 7 ngày gần nhất'
+                : range === '30d'
+                  ? 'Doanh thu 30 ngày gần nhất'
+                  : 'Xu hướng 30 ngày gần nhất'}
             </Typography>
             <Typography variant="caption" color="text.secondary">
-              Doanh thu tính theo đơn đã giao thành công (DELIVERED); không gồm đơn đã hủy ({data.summary.cancelledOrdersCount} đơn hủy trong kỳ).
+              {range === 'all'
+                ? 'Thẻ KPI phía trên tính toàn bộ thời gian; biểu đồ hiển thị 30 ngày gần nhất.'
+                : `Doanh thu tính theo đơn đã giao thành công (DELIVERED); không gồm đơn đã hủy (${data.summary.cancelledOrdersCount} đơn hủy trong kỳ).`}
             </Typography>
           </Stack>
           <RevenueChart days={data.revenueSeries} />
@@ -194,10 +231,8 @@ export function AdminPage() {
                         sx={{ fontWeight: 600, color: adminPalette.primary, overflowWrap: 'anywhere' }}>
                         {order.code}
                       </MuiLink>
-                      {order.hasPendingCancellationRequest && (
-                        <Chip size="small" label="Khách xin hủy" sx={{ bgcolor: adminPalette.errorSoft, color: adminPalette.error }} />
-                      )}
-                      <Chip size="small" variant="outlined" label={ORDER_STATUS_LABELS[order.status]} />
+                      {order.hasPendingCancellationRequest && <CancelRequestBadge />}
+                      <OrderStatusChip status={order.status} />
                     </Stack>
                     <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25, overflowWrap: 'anywhere' }}>
                       {order.recipientName} · {order.itemCount} sản phẩm · {formatOrderTime(order.createdAt)}
@@ -233,15 +268,7 @@ export function AdminPage() {
                     </Typography>
                   </Box>
                   <Stack direction="row" useFlexGap sx={{ gap: 1, alignItems: 'center', flexWrap: 'wrap', flexShrink: 0 }}>
-                    <Chip
-                      size="small"
-                      label={item.available <= 0 ? 'Hết hàng' : `Còn ${item.available}`}
-                      sx={{
-                        bgcolor: item.available <= 0 ? adminPalette.errorSoft : adminPalette.warningSoft,
-                        color: item.available <= 0 ? adminPalette.error : adminPalette.warning,
-                        fontVariantNumeric: 'tabular-nums',
-                      }}
-                    />
+                    <StockBadge available={item.available} label={item.available <= 0 ? 'Hết hàng' : `Còn ${item.available}`} />
                     <Button component={Link} to={`/admin/inventory?variantId=${item.variantId}`} size="small" variant="outlined">
                       Nhập kho
                     </Button>

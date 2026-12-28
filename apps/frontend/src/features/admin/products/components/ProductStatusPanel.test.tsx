@@ -51,7 +51,7 @@ describe('publish and hide a product', () => {
 
   it('hides a published product and republishes a hidden one', async () => {
     const onChange = renderPanel({ product: { ...ready, status: 'PUBLISHED' } });
-    expect(screen.getByText('Đã xuất bản')).toBeVisible();
+    expect(screen.getByText('Đang bán')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Xuất bản' })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Ẩn sản phẩm' }));
     expect(onChange).toHaveBeenCalledWith('hide');
@@ -88,5 +88,22 @@ describe('publish and hide a product', () => {
   it('locks actions while another page operation runs', () => {
     renderPanel({ disabled: true });
     expect(screen.getByRole('button', { name: 'Xuất bản' })).toBeDisabled();
+  });
+
+  it('shows storefront link and copies share link when published', async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+    renderPanel({ product: { ...ready, status: 'PUBLISHED' } });
+
+    const storefrontLink = screen.getByRole('link', { name: 'Xem trên cửa hàng' });
+    expect(storefrontLink).toHaveAttribute('href', '/products/ao-cotton');
+    expect(storefrontLink).toHaveAttribute('target', '_blank');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Copy link chia sẻ' }));
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/api/v1/share/products/ao-cotton`);
+    expect(await screen.findByRole('button', { name: 'Đã sao chép link' })).toBeVisible();
   });
 });

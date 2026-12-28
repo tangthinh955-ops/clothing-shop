@@ -23,7 +23,6 @@ export class CheckoutQuoteDto {
   @Type(() => QuoteItemDto)
   items!: QuoteItemDto[];
 
-  // M4.2.2 quotes COD only; a BANK request is refused explicitly instead of being coerced.
-  @IsIn(['COD'], { message: 'Hiện chỉ hỗ trợ thanh toán khi nhận hàng (COD).' })
-  method!: 'COD';
+  @IsIn(['COD', 'BANK_TRANSFER'], { message: 'Phương thức thanh toán chưa hợp lệ.' })
+  method!: 'COD' | 'BANK_TRANSFER';
 }

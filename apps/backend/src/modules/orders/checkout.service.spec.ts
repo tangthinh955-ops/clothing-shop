@@ -121,10 +121,10 @@ describe('CheckoutService quote', () => {
     expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
   });
 
-  it('rejects BANK explicitly instead of coercing to COD', async () => {
+  it('rejects unknown method BANK explicitly instead of coercing to COD', async () => {
     const { service, tx } = harness([sellable(variantA, 200000, 5)]);
     await expect(service.quote({ method: 'BANK', items: [{ variantId: variantA, quantity: 1 }] } as never))
-      .rejects.toThrow(/COD/);
+      .rejects.toThrow(/Phương thức thanh toán chưa hợp lệ/);
     expect(tx.checkoutQuote.create).not.toHaveBeenCalled();
   });
 

@@ -184,4 +184,25 @@ describe('M3 catalog, actual uploads and inventory', () => {
     await supertest(server).get(`/api/v1/products/${slug}`).expect(404);
     await supertest(server).get(`/api/v1/media/${assetId}`).expect(404);
   });
+  it('returns productCount on admin categories and filters admin inventory by stockState with product metadata', async () => {
+    const categories = await admin.get('/api/v1/admin/categories').expect(200);
+    const cat = (categories.body as Array<{ id: string; productCount: number }>).find((row) => row.id === categoryId);
+    expect(cat?.productCount).toBe(1);
+
+    const outRes = await admin.get(`/api/v1/admin/inventory?q=${encodeURIComponent(sku)}&stockState=out`).expect(200);
+    expect(outRes.body.total).toBe(0);
+
+    await db.inventory.update({ where: { variantId }, data: { onHand: 3, reserved: 1 } });
+    const lowRes = await admin.get(`/api/v1/admin/inventory?q=${encodeURIComponent(sku)}&stockState=low`).expect(200);
+    expect(lowRes.body.total).toBe(1);
+    expect(lowRes.body.items[0]).toMatchObject({ variantId, productId, productStatus: 'HIDDEN', variantActive: true, onHand: 3, reserved: 1, available: 2 });
+
+    const reservedRes = await admin.get(`/api/v1/admin/inventory?q=${encodeURIComponent(sku)}&stockState=reserved`).expect(200);
+    expect(reservedRes.body.total).toBe(1);
+
+    await db.inventory.update({ where: { variantId }, data: { onHand: 1, reserved: 1 } });
+    const outResAfter = await admin.get(`/api/v1/admin/inventory?q=${encodeURIComponent(sku)}&stockState=out`).expect(200);
+    expect(outResAfter.body.total).toBe(1);
+    expect(outResAfter.body.items[0]).toMatchObject({ variantId, productId, available: 0 });
+  });
 });

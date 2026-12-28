@@ -19,6 +19,8 @@ Xem [tiến độ thực tế](progress.md); một mục trong kế hoạch khô
 - [Quy tắc nghiệp vụ](docs/business-rules.md)
 - [Kiến trúc, dữ liệu, UI và API](docs/architecture.md)
 - [Danh sách kiểm tra nghiệm thu](docs/acceptance-checklist.md)
+- [Bảng tóm tắt tính năng & hướng dẫn chạy thử](docs/test-checklist.md)
+- [Hướng dẫn Deploy miễn phí (Vercel + Render + Neon + Cloudinary + UptimeRobot)](docs/deploy-render-vercel.md)
 
 ## Chạy local
 

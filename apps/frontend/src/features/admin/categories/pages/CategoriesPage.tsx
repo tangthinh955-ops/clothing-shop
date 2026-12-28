@@ -1,31 +1,25 @@
 import {
-  Alert, Box, Button, Chip, Divider, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography,
+  Alert, Box, Button, Divider, Link, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography,
   useMediaQuery, useTheme,
 } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { Link as RouterLink } from 'react-router';
 import { ApiError } from '../../../../shared/api/client';
 import { pageTitle } from '../../../../shared/shop';
 import { PlusIcon } from '../../../../shared/ui/icons';
 import { adminPalette } from '../../../../theme/adminTheme';
+import { AdminEmptyState } from '../../shared/components/AdminEmptyState';
+import { AdminErrorState } from '../../shared/components/AdminErrorState';
+import { AdminLoadingState } from '../../shared/components/AdminLoadingState';
+import { AdminPageHeader } from '../../shared/components/AdminPageHeader';
+import { StatusBadge } from '../../shared/components/StatusBadge';
 import { categoriesApi, type Category, type CategoryInput, type CategoryUpdateInput } from '../api/categories.api';
 import { CategoryCreateDialog } from '../components/CategoryCreateDialog';
 import { CategoryEditDialog } from '../components/CategoryEditDialog';
 
 const categoriesKey = ['admin-categories'] as const;
 type StatusFilter = 'all' | 'active' | 'inactive';
-
-function StatusChip({ active }: { active: boolean }) {
-  return <Chip
-    size="small"
-    label={active ? 'Đang bật' : 'Đang tắt'}
-    sx={{
-      bgcolor: active ? adminPalette.successSoft : adminPalette.canvas,
-      color: active ? adminPalette.success : adminPalette.inkMuted,
-      border: `1px solid ${active ? '#b7e4c7' : adminPalette.border}`,
-    }}
-  />;
-}
 
 export function CategoriesPage() {
   const theme = useTheme();
@@ -81,20 +75,22 @@ export function CategoriesPage() {
   return <Stack spacing={3}>
     <title>{pageTitle('Danh mục | Quản trị')}</title>
 
-    <Stack direction={{ xs: 'column', sm: 'row' }} useFlexGap sx={{ justifyContent: 'space-between', alignItems: { sm: 'center' }, gap: 2 }}>
-      <Box>
-        <Typography component="h1" variant="h3">Danh mục sản phẩm</Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-          Nhóm sản phẩm theo loại để khách dễ tìm và lọc trên cửa hàng.
-        </Typography>
-      </Box>
-      <Button variant="contained" startIcon={<PlusIcon sx={{ fontSize: 18 }} />}
-        onClick={() => { setNotice(''); setCreating(true); }} sx={{ alignSelf: { xs: 'stretch', sm: 'auto' } }}>
-        Thêm danh mục
-      </Button>
-    </Stack>
+    <AdminPageHeader
+      title="Danh mục sản phẩm"
+      subtitle="Nhóm sản phẩm theo loại để khách dễ tìm và lọc trên cửa hàng."
+      actions={
+        <Button
+          variant="contained"
+          startIcon={<PlusIcon sx={{ fontSize: 18 }} />}
+          onClick={() => { setNotice(''); setCreating(true); }}
+          sx={{ width: { xs: '100%', sm: 'auto' } }}
+        >
+          Thêm danh mục
+        </Button>
+      }
+    />
 
-    {notice && <Alert severity="success" sx={{ overflowWrap: 'anywhere' }}>{notice}</Alert>}
+    {notice && <Alert severity="success" onClose={() => setNotice('')} sx={{ overflowWrap: 'anywhere' }}>{notice}</Alert>}
 
     <Paper component="section" aria-labelledby="category-list-title" elevation={0} sx={{ overflow: 'hidden' }}>
       <Box sx={{ p: { xs: 2, sm: 2.5 }, borderBottom: 1, borderColor: 'divider' }}>
@@ -108,10 +104,10 @@ export function CategoriesPage() {
             <TextField
               type="search"
               size="small"
+              label="Tìm theo tên hoặc đường dẫn"
               placeholder="Tìm theo tên hoặc đường dẫn…"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              slotProps={{ htmlInput: { 'aria-label': 'Tìm danh mục' } }}
               sx={{ width: { xs: '100%', sm: 240 } }}
             />
             <Stack direction="row" role="group" aria-label="Lọc trạng thái danh mục" useFlexGap sx={{
@@ -131,7 +127,7 @@ export function CategoriesPage() {
                   color={selected ? 'primary' : 'inherit'}
                   aria-pressed={selected}
                   onClick={() => setStatusFilter(key)}
-                  sx={{ minHeight: 32, px: 1.25, fontSize: '0.8125rem', borderRadius: '6px', color: selected ? '#ffffff' : 'text.secondary' }}
+                  sx={{ minHeight: { xs: 44, sm: 32 }, px: 1.25, fontSize: '0.8125rem', borderRadius: '6px', color: selected ? 'primary.contrastText' : 'text.secondary' }}
                 >
                   {label}
                 </Button>;
@@ -142,36 +138,36 @@ export function CategoriesPage() {
       </Box>
 
       {categories.isPending && (
-        <Box sx={{ p: 4 }}>
-          <Typography role="status" color="text.secondary">Đang tải danh mục…</Typography>
-        </Box>
+        <AdminLoadingState label="Đang tải danh mục…" variant="table" />
       )}
 
       {categories.isError && (
-        <Stack spacing={2} sx={{ p: 3, alignItems: 'flex-start' }}>
-          <Alert severity="error" sx={{ width: '100%' }}>
-            {categories.error instanceof ApiError ? categories.error.message : 'Chưa tải được danh mục. Vui lòng thử lại.'}
-          </Alert>
-          <Button variant="outlined" disabled={categories.isFetching} onClick={() => { void categories.refetch(); }}>
-            Tải lại danh mục
-          </Button>
-        </Stack>
+        <Box sx={{ p: 2 }}>
+          <AdminErrorState
+            message={categories.error instanceof ApiError ? categories.error.message : 'Chưa tải được danh mục. Vui lòng thử lại.'}
+            retryLabel="Tải lại danh mục"
+            retrying={categories.isFetching}
+            onRetry={() => { void categories.refetch(); }}
+          />
+        </Box>
       )}
 
       {categories.data && allRows.length === 0 && (
-        <Stack spacing={2} sx={{ p: 5, textAlign: 'center', alignItems: 'center' }}>
-          <Typography color="text.secondary">Chưa có danh mục nào. Hãy thêm danh mục đầu tiên.</Typography>
-          <Button variant="outlined" startIcon={<PlusIcon sx={{ fontSize: 18 }} />} onClick={() => { setNotice(''); setCreating(true); }}>
-            Tạo danh mục đầu tiên
-          </Button>
-        </Stack>
+        <AdminEmptyState
+          message="Chưa có danh mục nào. Hãy thêm danh mục đầu tiên."
+          action={
+            <Button variant="outlined" startIcon={<PlusIcon sx={{ fontSize: 18 }} />} onClick={() => { setNotice(''); setCreating(true); }}>
+              Tạo danh mục đầu tiên
+            </Button>
+          }
+        />
       )}
 
       {categories.data && allRows.length > 0 && filteredRows.length === 0 && (
-        <Stack spacing={1.5} sx={{ p: 4, textAlign: 'center', alignItems: 'center' }}>
-          <Typography color="text.secondary">Không tìm thấy danh mục phù hợp với bộ lọc hiện tại.</Typography>
-          {hasFilters && <Button variant="outlined" size="small" onClick={() => { setSearch(''); setStatusFilter('all'); }}>Xóa bộ lọc</Button>}
-        </Stack>
+        <AdminEmptyState
+          message="Không tìm thấy danh mục phù hợp với bộ lọc hiện tại."
+          action={hasFilters ? <Button variant="outlined" size="small" onClick={() => { setSearch(''); setStatusFilter('all'); }}>Xóa bộ lọc</Button> : undefined}
+        />
       )}
 
       {filteredRows.length > 0 && (isMobile ? (
@@ -186,8 +182,19 @@ export function CategoriesPage() {
                   }}>
                     /{category.slug}
                   </Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                    Sản phẩm:{' '}
+                    <Link
+                      component={RouterLink}
+                      to={`/admin/products?categoryId=${encodeURIComponent(category.id)}`}
+                      underline="hover"
+                      sx={{ fontVariantNumeric: 'tabular-nums', fontWeight: 500 }}
+                    >
+                      {category.productCount ?? 0}
+                    </Link>
+                  </Typography>
                 </Box>
-                <StatusChip active={category.active} />
+                <StatusBadge label={category.active ? 'Đang bật' : 'Đang tắt'} tone={category.active ? 'success' : 'neutral'} />
               </Stack>
               <Box sx={{ mt: 1.5 }}>
                 <Button variant="outlined" size="small" aria-label={`Sửa ${category.name}`}
@@ -205,6 +212,7 @@ export function CategoriesPage() {
               <TableRow>
                 <TableCell>Tên danh mục</TableCell>
                 <TableCell>Đường dẫn</TableCell>
+                <TableCell>Sản phẩm</TableCell>
                 <TableCell>Trạng thái</TableCell>
                 <TableCell align="right">Thao tác</TableCell>
               </TableRow>
@@ -222,11 +230,21 @@ export function CategoriesPage() {
                       px: 1, py: 0.35, borderRadius: '6px', bgcolor: adminPalette.canvas,
                       color: adminPalette.inkMuted, fontSize: '0.8125rem',
                     }}>
-                      {category.slug}
+                      /{category.slug}
                     </Box>
                   </TableCell>
                   <TableCell>
-                    <StatusChip active={category.active} />
+                    <Link
+                      component={RouterLink}
+                      to={`/admin/products?categoryId=${encodeURIComponent(category.id)}`}
+                      underline="hover"
+                      sx={{ fontVariantNumeric: 'tabular-nums', fontWeight: 500 }}
+                    >
+                      {category.productCount ?? 0}
+                    </Link>
+                  </TableCell>
+                  <TableCell>
+                    <StatusBadge label={category.active ? 'Đang bật' : 'Đang tắt'} tone={category.active ? 'success' : 'neutral'} />
                   </TableCell>
                   <TableCell align="right">
                     <Button variant="outlined" size="small" aria-label={`Sửa ${category.name}`}

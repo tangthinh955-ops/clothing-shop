@@ -38,6 +38,8 @@ export interface AdminDashboardData {
   generatedAt: string;
   summary: {
     deliveredRevenueVnd: number;
+    deliveredGoodsRevenueVnd?: number;
+    deliveredShippingFeeVnd?: number;
     deliveredOrdersCount: number;
     inProgressValueVnd: number;
     inProgressOrdersCount: number;
@@ -50,6 +52,8 @@ export interface AdminDashboardData {
     pendingCancellationRequestsCount: number;
     lowStockVariantsCount: number;
     outOfStockVariantsCount: number;
+    failedEmailDeliveriesCount?: number;
+    openRefundObligationsCount?: number;
   };
   catalog: {
     publishedProductsCount: number;

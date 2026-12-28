@@ -1,7 +1,8 @@
-import { BadRequestException, ConflictException, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { databaseError } from '../../common/database-errors.js';
 import type { Prisma } from '../../generated/prisma/client.js';
+import { PaymentExpiryService } from '../payments/payment-expiry.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { CART_LINES_LIMIT, CART_QUANTITY_LIMIT } from '../products/cart-products.service.js';
 
@@ -22,7 +23,7 @@ export interface QuoteSnapshotItem {
 
 export interface CheckoutQuoteView {
   quoteId: string;
-  method: 'COD';
+  method: 'COD' | 'BANK_TRANSFER';
   currency: 'VND';
   items: QuoteSnapshotItem[];
   subtotal: number;
@@ -49,11 +50,16 @@ export class CheckoutService {
   constructor(
     @Inject(PrismaService) private readonly db: PrismaService,
     @Inject(SettingsService) private readonly settings: SettingsService,
+    @Optional() @Inject(PaymentExpiryService) private readonly expiry?: PaymentExpiryService,
   ) {}
 
   async quote(dto: { method: string; items: Array<{ variantId: string; quantity: number }> }): Promise<CheckoutQuoteView> {
-    if (dto.method !== 'COD') {
-      throw new BadRequestException({ code: 'VALIDATION_ERROR', message: 'Hiện chỉ hỗ trợ thanh toán khi nhận hàng (COD).' });
+    if (dto.method !== 'COD' && dto.method !== 'BANK_TRANSFER') {
+      throw new BadRequestException({ code: 'VALIDATION_ERROR', message: 'Phương thức thanh toán chưa hợp lệ.' });
+    }
+    const method: 'COD' | 'BANK_TRANSFER' = dto.method;
+    if (this.expiry) {
+      await this.expiry.expireOverdueBankOrders(20);
     }
     const merged = new Map<string, number>();
     for (const { variantId, quantity } of dto.items) {
@@ -68,12 +74,15 @@ export class CheckoutService {
     const lines = [...merged.entries()].sort(([left], [right]) => (left < right ? -1 : 1))
       .map(([variantId, quantity]) => ({ variantId, quantity }));
     try {
-      return await this.db.$transaction(async (tx) => this.build(tx, lines), { isolationLevel: 'RepeatableRead' });
+      return await this.db.$transaction(async (tx) => this.build(tx, method, lines), { isolationLevel: 'RepeatableRead' });
     } catch (error) { databaseError(error); }
   }
 
-  private async build(tx: Prisma.TransactionClient, lines: NormalizedLine[]): Promise<CheckoutQuoteView> {
+  private async build(tx: Prisma.TransactionClient, method: 'COD' | 'BANK_TRANSFER', lines: NormalizedLine[]): Promise<CheckoutQuoteView> {
     const config = await this.settings.currentInTx(tx);
+    if (method === 'BANK_TRANSFER' && !config.bankTransferAvailable) {
+      throw invalid('Chuyển khoản ngân hàng hiện chưa khả dụng. Vui lòng chọn COD hoặc thử lại sau.');
+    }
     const rows = await tx.variant.findMany({
       where: { id: { in: lines.map((line) => line.variantId) } },
       select: { id: true, sku: true, size: true, color: true, price: true, active: true,
@@ -110,9 +119,9 @@ export class CheckoutService {
     const serverNow = nowRows[0]!.now;
     const expiresAt = new Date(serverNow.getTime() + QUOTE_TTL_MINUTES * 60000);
     const row = await tx.checkoutQuote.create({ data: { items: items as unknown as Prisma.InputJsonValue,
-      method: 'COD', currency: 'VND', subtotalVnd: subtotal, shippingFeeVnd: config.shippingFeeVnd,
+      method, currency: 'VND', subtotalVnd: subtotal, shippingFeeVnd: config.shippingFeeVnd,
       totalVnd, settingsVersion: config.version, expiresAt } });
-    return { quoteId: row.id, method: 'COD', currency: 'VND', items, subtotal,
+    return { quoteId: row.id, method, currency: 'VND', items, subtotal,
       shippingFee: config.shippingFeeVnd, total: totalVnd, settingsVersion: config.version,
       serverNow: serverNow.toISOString(), expiresAt: expiresAt.toISOString() };
   }

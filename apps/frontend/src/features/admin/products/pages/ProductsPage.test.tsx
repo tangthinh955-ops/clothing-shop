@@ -128,7 +128,7 @@ describe('admin product list (AD.4)', () => {
     expect(within(pubRow).getByText('JACKET-M, JACKET-L')).toBeVisible();
     expect(within(pubRow).getByText(/^350\.000\s*₫$/)).toBeVisible();
     expect(within(pubRow).queryByText(/^Từ /)).not.toBeInTheDocument();
-    expect(within(pubRow).getByText('7')).toBeVisible();
+    expect(within(pubRow).getByText('5')).toBeVisible();
     expect(within(pubRow).getByText('2 size')).toBeVisible();
     expect(within(pubRow).getByText('1 đang tắt')).toBeVisible();
     expect(within(pubRow).getByText('Đang bán')).toBeVisible();
@@ -137,6 +137,25 @@ describe('admin product list (AD.4)', () => {
     const hiddenRow = within(table).getByRole('row', { name: new RegExp(hidden.name) });
     expect(within(hiddenRow).getByText('Đã ẩn')).toBeVisible();
     expect(within(hiddenRow).getByRole('link', { name: `Quản lý ${hidden.name}` })).toHaveAttribute('href', '/admin/products/hidden-product');
+  });
+
+  it('excludes inactive variants when summing sellable stock', async () => {
+    const withInactiveStock = {
+      ...product,
+      id: 'inactive-stock-product',
+      name: 'Áo có biến thể tắt',
+      variants: [
+        { id: 'v-on', sku: 'ON-M', size: 'M', color: 'đen', price: 250000, active: true, available: 4 },
+        { id: 'v-off', sku: 'OFF-L', size: 'L', color: 'đen', price: 250000, active: false, available: 99 },
+      ],
+    };
+    stubRequests({ products: { items: [withInactiveStock], total: 1, page: 1, pageSize: 24 } });
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Bảng sản phẩm' });
+    const row = within(table).getByRole('row', { name: new RegExp(withInactiveStock.name) });
+    expect(within(row).getByText('4')).toBeVisible();
+    expect(within(row).queryByText('103')).not.toBeInTheDocument();
   });
 
   it('renders mobile listitem cards with exact action aria-labels on narrow screens', async () => {

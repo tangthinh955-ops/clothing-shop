@@ -126,7 +126,7 @@ describe('POST /checkout/quote (M4.2.2)', () => {
     expect(bank.status).toBe(400);
     expect((bank.body as { code?: string }).code).toBe('VALIDATION_ERROR');
     const bankErrors = (bank.body as { fieldErrors?: Array<{ message?: string }> }).fieldErrors ?? [];
-    expect(bankErrors.some((entry) => (entry.message ?? '').includes('COD'))).toBe(true);
+    expect(bankErrors.some((entry) => (entry.message ?? '').includes('Phương thức thanh toán chưa hợp lệ'))).toBe(true);
     for (const body of [
       { items: [], method: 'COD' },
       { items: [{ variantId: variantA, quantity: 0 }], method: 'COD' },

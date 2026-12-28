@@ -92,10 +92,14 @@ describe('M4.1.1 settings endpoints', () => {
     await customer.get('/api/v1/admin/settings').expect(403);
   });
 
-  it('serves the public view without login and allowlists exactly two fields', async () => {
+  it('serves the public view without login and allowlists exactly three fields', async () => {
     const response = await supertest(server).get('/api/v1/shop-settings/public').expect(200);
-    expect(response.body).toEqual({ shippingFeeVnd: saved.shippingFeeVnd, bankDeadlineMinutes: saved.bankDeadlineMinutes });
-    expect(Object.keys(response.body).sort()).toEqual(['bankDeadlineMinutes', 'shippingFeeVnd']);
+    expect(response.body).toEqual({
+      shippingFeeVnd: saved.shippingFeeVnd,
+      bankDeadlineMinutes: saved.bankDeadlineMinutes,
+      bankTransferAvailable: true,
+    });
+    expect(Object.keys(response.body).sort()).toEqual(['bankDeadlineMinutes', 'bankTransferAvailable', 'shippingFeeVnd']);
   });
 
   it('repeated reads keep the stored version and values unchanged', async () => {

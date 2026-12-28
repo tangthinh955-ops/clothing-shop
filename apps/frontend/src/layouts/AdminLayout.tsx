@@ -58,7 +58,7 @@ function SidebarNav({ pathname, onNavigate, navLabel }: {
             top: 8,
             bottom: 8,
             width: 3,
-            borderRadius: 2,
+            borderRadius: '2px',
             bgcolor: adminPalette.primary,
           } : undefined,
           '&:hover': {
@@ -146,7 +146,16 @@ export function AdminLayout({ user }: { user: User }) {
   }
 
   return <ThemeProvider theme={adminTheme}>
-    <Box sx={{ display: 'flex', minHeight: '100vh', bgcolor: 'background.default', color: 'text.primary' }}>
+    <Box sx={{
+      display: 'flex',
+      minHeight: '100vh',
+      bgcolor: 'background.default',
+      color: 'text.primary',
+      '& a:focus-visible, & button:focus-visible, & [role="button"]:focus-visible': {
+        outline: `2px solid ${adminPalette.primary}`,
+        outlineOffset: '2px',
+      },
+    }}>
       <a className="skip-link" href="#main-content">Đến nội dung chính</a>
 
       <Box component="aside" sx={{
@@ -213,7 +222,7 @@ export function AdminLayout({ user }: { user: User }) {
               </Button>
               <Button type="button" variant="outlined" size="small" color="inherit" disabled={signingOut}
                 onClick={() => { void handleLogout(); }} sx={{ display: { xs: 'inline-flex', md: 'none' } }}>
-                {signingOut ? 'Đang thoát…' : 'Đăng xuất'}
+                {signingOut ? 'Đang đăng xuất…' : 'Đăng xuất'}
               </Button>
             </Stack>
           </Stack>

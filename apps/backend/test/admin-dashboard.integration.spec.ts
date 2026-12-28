@@ -16,6 +16,8 @@ interface DashboardResponse {
   generatedAt: string;
   summary: {
     deliveredRevenueVnd: number;
+    deliveredGoodsRevenueVnd: number;
+    deliveredShippingFeeVnd: number;
     deliveredOrdersCount: number;
     inProgressValueVnd: number;
     inProgressOrdersCount: number;
@@ -26,6 +28,7 @@ interface DashboardResponse {
     pendingOrdersCount: number;
     packingOrdersCount: number;
     pendingCancellationRequestsCount: number;
+    failedEmailDeliveriesCount: number;
     lowStockVariantsCount: number;
     outOfStockVariantsCount: number;
   };
@@ -144,9 +147,17 @@ beforeAll(async () => {
 
   // Inside 7d:
   await createOrder({ code: 'DASH-DEL-1', status: 'DELIVERED', totalVnd: 430000, createdAt: daysAgo(1), deliveredAt: daysAgo(1) });
-  await createOrder({ code: 'DASH-PEN-1', status: 'PENDING', totalVnd: 230000, createdAt: daysAgo(0) });
+  const pendingOrder = await createOrder({ code: 'DASH-PEN-1', status: 'PENDING', totalVnd: 230000, createdAt: daysAgo(0) });
   await createOrder({ code: 'DASH-PCK-1', status: 'PACKING', totalVnd: 330000, createdAt: daysAgo(2), pendingCancelRequest: true });
   await createOrder({ code: 'DASH-CAN-1', status: 'CANCELLED', totalVnd: 530000, createdAt: daysAgo(1) });
+
+  // One permanently failed delivery (counted) and one retryable failed delivery (not counted).
+  await db.notificationDelivery.createMany({
+    data: [
+      { orderId: pendingOrder.id, event: 'order.created.customer', recipient: 'dead@example.test', occurrenceKey: 'perm', status: 'FAILED', attempts: 5, nextAttemptAt: null },
+      { orderId: pendingOrder.id, event: 'order.created.shop', recipient: 'retry@example.test', occurrenceKey: 'retry', status: 'FAILED', attempts: 1, nextAttemptAt: new Date(Date.now() + 60_000) },
+    ],
+  });
 
   // Inside 30d but outside 7d:
   await createOrder({ code: 'DASH-DEL-OLD', status: 'DELIVERED', totalVnd: 630000, createdAt: daysAgo(18), deliveredAt: daysAgo(18) });
@@ -176,6 +187,8 @@ describe('GET /api/v1/admin/dashboard (AD.2)', () => {
     expect(body7.range).toBe('7d');
     expect(body7.summary).toEqual({
       deliveredRevenueVnd: 430000,
+      deliveredGoodsRevenueVnd: 400000,
+      deliveredShippingFeeVnd: 30000,
       deliveredOrdersCount: 1,
       inProgressValueVnd: 560000, // 230000 + 330000
       inProgressOrdersCount: 2,
@@ -186,6 +199,8 @@ describe('GET /api/v1/admin/dashboard (AD.2)', () => {
       pendingOrdersCount: 1,
       packingOrdersCount: 1,
       pendingCancellationRequestsCount: 1,
+      failedEmailDeliveriesCount: 1,
+      openRefundObligationsCount: 0,
       lowStockVariantsCount: 2, // available 2 and 0 on PUBLISHED product only
       outOfStockVariantsCount: 1, // available 0
     });
@@ -201,11 +216,12 @@ describe('GET /api/v1/admin/dashboard (AD.2)', () => {
     // Low stock list sorted lowest available first, excluding DRAFT & inactive variants.
     expect(body7.lowStockItems.map((item) => item.available)).toEqual([0, 2]);
 
-    // Recent orders prioritize pending cancellation request first, and strip private fields.
+    // Recent orders prioritize pending cancellation request first, exclude DELIVERED/CANCELLED, and strip private fields.
     expect(body7.recentOrders.length).toBeGreaterThan(0);
     expect(body7.recentOrders[0]!['code']).toBe('DASH-PCK-1');
     expect(body7.recentOrders[0]!['hasPendingCancellationRequest']).toBe(true);
     for (const row of body7.recentOrders) {
+      expect(['PENDING', 'CONFIRMED', 'PACKING', 'SHIPPED']).toContain(row['status']);
       expect(row).not.toHaveProperty('phone');
       expect(row).not.toHaveProperty('email');
       expect(row).not.toHaveProperty('addressLine');

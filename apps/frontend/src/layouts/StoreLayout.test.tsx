@@ -128,7 +128,7 @@ describe('store layout of the real shop', () => {
   it('opens the empty cart drawer from the header without any pricing call', async () => {
     const user = userEvent.setup();
     const request = vi.spyOn(client, 'request');
-    renderStore('/shipping', null);
+    renderStore('/size-guide', null);
     await user.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Mở giỏ hàng' }));
     const drawer = await screen.findByRole('dialog', { name: 'GIỎ HÀNG' });
     expect(within(drawer).getByText('Giỏ hàng trống. Hãy chọn một sản phẩm để bắt đầu.')).toBeVisible();

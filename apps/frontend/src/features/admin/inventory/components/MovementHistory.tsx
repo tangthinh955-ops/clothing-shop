@@ -1,7 +1,11 @@
-import { Alert, Box, Button, Dialog, DialogContent, DialogContentText, DialogTitle, Pagination, Paper, Stack, Typography } from '@mui/material';
+import { Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Pagination, Paper, Stack, Typography } from '@mui/material';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { ApiError } from '../../../../shared/api/client';
+import { adminPalette } from '../../../../theme/adminTheme';
+import { AdminEmptyState } from '../../shared/components/AdminEmptyState';
+import { AdminErrorState } from '../../shared/components/AdminErrorState';
+import { AdminLoadingState } from '../../shared/components/AdminLoadingState';
 import { MOVEMENT_PAGE_SIZE, inventoryApi, type InventoryItem, type MovementRow } from '../api/inventory.api';
 
 // Fixed VN timezone so the same transaction shows the same wall clock on every admin machine.
@@ -42,35 +46,29 @@ export function MovementHistory({ item, onClose }: { item: InventoryItem; onClos
     <DialogContent>
       <Stack spacing={2} sx={{ pt: 1, pb: 1 }}>
         <DialogContentText>{item.productName} · {item.size} · {item.color}. Sắp theo thời gian mới nhất.</DialogContentText>
-        {history.isPending && <Typography role="status">Đang tải lịch sử…</Typography>}
-        {history.isError && <Stack spacing={1.5}>
-          <Alert severity="error">
-            {history.error instanceof ApiError ? history.error.message : 'Chưa tải được lịch sử. Vui lòng thử lại.'}
-          </Alert>
-          <Box>
-            <Button variant="outlined" disabled={history.isFetching} onClick={() => { void history.refetch({ cancelRefetch: false }); }}>
-              Tải lại lịch sử
-            </Button>
-          </Box>
-        </Stack>}
+        {history.isPending && <AdminLoadingState label="Đang tải lịch sử…" variant="cards" rows={3} />}
+        {history.isError && <AdminErrorState
+          message={history.error instanceof ApiError ? history.error.message : 'Chưa tải được lịch sử. Vui lòng thử lại.'}
+          retryLabel="Tải lại lịch sử"
+          retrying={history.isFetching}
+          onRetry={() => { void history.refetch({ cancelRefetch: false }); }}
+        />}
         {list && <>
-          <Typography role="status">Tìm thấy {list.total} giao dịch.</Typography>
-          {list.items.length === 0 ? <Paper square elevation={0} sx={{ p: 3 }}>
-            <Typography>Chưa có giao dịch cho SKU này.</Typography>
-          </Paper> : <>
+          <Typography role="status" sx={{ fontVariantNumeric: 'tabular-nums' }}>Tìm thấy {list.total} giao dịch.</Typography>
+          {list.items.length === 0 ? <AdminEmptyState message="Chưa có giao dịch cho SKU này." /> : <>
             <Stack component="ul" aria-label={`Lịch sử ${item.sku}`} spacing={1.5} sx={{ m: 0, p: 0, listStyle: 'none' }}>
-              {list.items.map((row) => <Paper component="li" key={row.id} sx={{ p: 2, minWidth: 0, overflowWrap: 'anywhere' }}>
+              {list.items.map((row) => <Paper component="li" key={row.id} elevation={0} sx={{ p: 2, minWidth: 0, overflowWrap: 'anywhere' }}>
                 <Stack direction="row" useFlexGap sx={{ alignItems: 'baseline', justifyContent: 'space-between' }}>
                   <Typography component="time" dateTime={row.createdAt} sx={{ color: 'text.secondary' }}>
                     {formatTime(row.createdAt)}
                   </Typography>
                   {orderEffects.has(row.source)
                     ? <Typography variant="h6">{effectLabels[row.source]}</Typography>
-                    : <Typography variant="h6" color={row.delta >= 0 ? 'success.main' : 'error.main'}>{deltaText(row.delta)}</Typography>}
+                    : <Typography variant="h6" sx={{ color: row.delta >= 0 ? adminPalette.success : adminPalette.error, fontVariantNumeric: 'tabular-nums' }}>{deltaText(row.delta)}</Typography>}
                 </Stack>
                 {orderEffects.has(row.source)
-                  ? <Typography sx={{ fontWeight: 600 }}>Đang giữ: {row.reserved} · Còn bán: {row.after - row.reserved}</Typography>
-                  : <Typography sx={{ fontWeight: 600 }}>{row.before} → {row.after}</Typography>}
+                  ? <Typography sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>Đang giữ: {row.reserved} · Còn bán: {row.after - row.reserved}</Typography>
+                  : <Typography sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{row.before} → {row.after}</Typography>}
                 <Typography variant="body2" color="text.secondary">Lý do: {row.reason}</Typography>
                 <Typography variant="body2">Người thực hiện: {row.actor.name}</Typography>
               </Paper>)}
@@ -78,14 +76,15 @@ export function MovementHistory({ item, onClose }: { item: InventoryItem; onClos
             {list.total > MOVEMENT_PAGE_SIZE && <Pagination
               count={Math.min(100000, Math.ceil(list.total / MOVEMENT_PAGE_SIZE))} page={page} disabled={history.isFetching}
               onChange={(_event, value) => setPage(value)} size="small" siblingCount={0} aria-label="Phân trang lịch sử"
+              sx={{ alignSelf: 'center' }}
               getItemAriaLabel={(type, value, selected) => type === 'page' ? `${selected ? 'Đang ở trang' : 'Trang'} ${value}`
                 : type === 'next' ? 'Trang sau' : type === 'previous' ? 'Trang trước' : type === 'first' ? 'Trang đầu' : 'Trang cuối'} />}
           </>}
         </>}
-        <Box>
-          <Button variant="contained" onClick={onClose}>Đóng</Button>
-        </Box>
       </Stack>
     </DialogContent>
+    <DialogActions sx={{ px: 3, pb: 2.5, pt: 1 }}>
+      <Button variant="contained" onClick={onClose}>Đóng</Button>
+    </DialogActions>
   </Dialog>;
 }

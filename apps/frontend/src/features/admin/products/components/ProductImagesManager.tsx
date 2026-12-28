@@ -51,25 +51,47 @@ export function ProductImagesManager({ productName, images, disabled, onSave, on
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
 
   async function upload(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
+    const files = Array.from(event.target.files ?? []);
     event.target.value = '';
-    if (!file || busy.current) return;
-    if (!acceptedTypes.includes(file.type)) {
-      setMessage({ severity: 'error', text: 'Chỉ nhận ảnh JPEG, PNG hoặc WebP.' });
+    if (files.length === 0 || busy.current) return;
+
+    const remaining = maxImages - rows.length;
+    if (remaining <= 0) {
+      setMessage({ severity: 'error', text: 'Đã đủ 8 ảnh cho một sản phẩm.' });
       return;
     }
-    if (file.size > maxBytes) {
-      setMessage({ severity: 'error', text: 'Ảnh vượt quá 5 MB.' });
+    if (files.length > remaining) {
+      setMessage({
+        severity: 'error',
+        text: `Chỉ có thể tải thêm tối đa ${remaining} ảnh (tối đa ${maxImages} ảnh cho một sản phẩm).`,
+      });
       return;
     }
+
+    for (const file of files) {
+      if (!acceptedTypes.includes(file.type)) {
+        setMessage({ severity: 'error', text: 'Chỉ nhận ảnh JPEG, PNG hoặc WebP.' });
+        return;
+      }
+      if (file.size > maxBytes) {
+        setMessage({ severity: 'error', text: 'Ảnh vượt quá 5 MB.' });
+        return;
+      }
+    }
+
     busy.current = true;
     setUploading(true);
     setMessage(null);
+    let uploadedCount = 0;
     try {
-      const uploaded = await uploadsApi.image(file);
-      setRows((current) => [...current, { id: uploaded.id, url: uploaded.url }]);
+      for (const file of files) {
+        const uploaded = await uploadsApi.image(file);
+        uploadedCount += 1;
+        setRows((current) => [...current, { id: uploaded.id, url: uploaded.url }]);
+      }
     } catch (cause: unknown) {
-      setMessage({ severity: 'error', text: uploadError(cause) });
+      const prefix = uploadedCount > 0 ? `Đã tải ${uploadedCount}/${files.length} ảnh. ` : '';
+      setMessage({ severity: 'error', text: `${prefix}${uploadError(cause)}` });
     } finally {
       busy.current = false;
       setUploading(false);
@@ -105,7 +127,7 @@ export function ProductImagesManager({ productName, images, disabled, onSave, on
 
   return <Stack spacing={2.5} aria-busy={locked}>
     <Typography component="h2" variant="h5">Ảnh sản phẩm</Typography>
-    {message && <Alert severity={message.severity}>{message.text}</Alert>}
+    {message && <Alert severity={message.severity} onClose={() => setMessage(null)}>{message.text}</Alert>}
     {rows.length === 0 && <Typography color="text.secondary">Sản phẩm chưa có ảnh. Cần ít nhất một ảnh trước khi xuất bản.</Typography>}
     {rows.length > 0 && <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 2, gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))' }}>
       {rows.map((image, index) => <ProductImageTile key={image.id} productName={productName} url={image.url} position={index + 1}
@@ -115,10 +137,11 @@ export function ProductImagesManager({ productName, images, disabled, onSave, on
     <Box>
       <Box component="label" sx={{ position: 'relative', display: 'inline-flex',
         '& input:focus-visible + span': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 } }}>
-        <Box component="input" type="file" accept={acceptedTypes.join(',')} aria-label="Tải ảnh sản phẩm" aria-describedby={hintId}
+        <Box component="input" type="file" accept={acceptedTypes.join(',')} multiple aria-label="Tải ảnh sản phẩm" aria-describedby={hintId}
           disabled={locked || full} onChange={(event: ChangeEvent<HTMLInputElement>) => { void upload(event); }} sx={visuallyHidden} />
-        <Box component="span" sx={{ border: 1, borderColor: locked || full ? 'action.disabled' : 'text.primary', color: locked || full ? 'text.disabled' : 'text.primary',
-          px: 2.5, py: 1, cursor: locked || full ? 'default' : 'pointer', fontWeight: 500 }}>Chọn ảnh để tải lên</Box>
+        <Button component="span" variant="outlined" size="small" disabled={locked || full}>
+          Chọn ảnh để tải lên
+        </Button>
       </Box>
       <Typography id={hintId} variant="body2" color="text.secondary" sx={{ mt: 1 }}>
         {full ? 'Đã đủ 8 ảnh cho một sản phẩm.' : 'JPEG, PNG hoặc WebP, tối đa 5 MB, mỗi chiều 64–8000 px. Tối đa 8 ảnh.'}

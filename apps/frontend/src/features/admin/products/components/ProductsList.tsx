@@ -1,47 +1,13 @@
 import {
-  Box, Button, Chip, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography,
+  Box, Button, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography,
   useMediaQuery, useTheme,
 } from '@mui/material';
 import { Link } from 'react-router';
 import { ProductsIcon } from '../../../../shared/ui/icons';
 import { adminPalette } from '../../../../theme/adminTheme';
 import { formatMoney } from '../../../catalog/catalogFormat';
+import { ProductStatusChip, StockBadge } from '../../shared/components/StatusBadge';
 import type { Product } from '../api/products.api';
-
-const STATUS_META: Record<Product['status'], { label: string; bgcolor: string; color: string; borderColor: string }> = {
-  DRAFT: {
-    label: 'Nháp',
-    bgcolor: adminPalette.warningSoft,
-    color: adminPalette.warning,
-    borderColor: '#f5d08a',
-  },
-  PUBLISHED: {
-    label: 'Đang bán',
-    bgcolor: adminPalette.successSoft,
-    color: adminPalette.success,
-    borderColor: '#b7e4c7',
-  },
-  HIDDEN: {
-    label: 'Đã ẩn',
-    bgcolor: adminPalette.canvas,
-    color: adminPalette.inkMuted,
-    borderColor: adminPalette.border,
-  },
-};
-
-function ProductStatusChip({ status }: { status: Product['status'] }) {
-  const meta = STATUS_META[status];
-  return <Chip
-    size="small"
-    label={meta.label}
-    sx={{
-      bgcolor: meta.bgcolor,
-      color: meta.color,
-      border: `1px solid ${meta.borderColor}`,
-      flexShrink: 0,
-    }}
-  />;
-}
 
 function ProductThumbnail({ product }: { product: Product }) {
   const coverUrl = product.images[0]?.url;
@@ -108,13 +74,9 @@ function formatPriceSummary(product: Product) {
 }
 
 function totalAvailable(product: Product) {
-  return product.variants.reduce((sum, variant) => sum + variant.available, 0);
-}
-
-function stockColor(available: number) {
-  if (available <= 0) return adminPalette.error;
-  if (available <= 3) return adminPalette.warning;
-  return 'text.primary';
+  return product.variants
+    .filter((variant) => variant.active)
+    .reduce((sum, variant) => sum + variant.available, 0);
 }
 
 function variantSummary(product: Product) {
@@ -177,9 +139,9 @@ export function ProductsList({ items }: { items: Product[] }) {
               </Box>
               <Box sx={{ minWidth: 0 }}>
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>Tồn khả dụng</Typography>
-                <Typography variant="body2" sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums', color: stockColor(available) }}>
-                  {available}
-                </Typography>
+                <Box sx={{ mt: 0.25 }}>
+                  <StockBadge available={available} />
+                </Box>
               </Box>
               <Box sx={{ minWidth: 0 }}>
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>Màu / Size</Typography>
@@ -246,9 +208,7 @@ export function ProductsList({ items }: { items: Product[] }) {
                 </Typography>
               </TableCell>
               <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                <Typography variant="body2" sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums', color: stockColor(available) }}>
-                  {available}
-                </Typography>
+                <StockBadge available={available} />
               </TableCell>
               <TableCell sx={{ whiteSpace: 'nowrap' }}>
                 <Typography variant="body2">{variants.totalLabel}</Typography>

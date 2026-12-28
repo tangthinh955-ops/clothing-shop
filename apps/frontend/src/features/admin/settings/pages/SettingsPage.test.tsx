@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../../../app/App';
 import { authApi, type User } from '../../../auth/api/auth.api';
 import { catalogApi } from '../../../catalog/api/catalog.api';
+import { adminSecurityApi } from '../api/admin-security.api';
 import * as client from '../../../../shared/api/client';
 
 const admin: User = { id: 'settings-admin', name: 'Admin', email: 'settings@example.test', role: 'ADMIN', emailVerified: true };
@@ -21,6 +22,7 @@ afterEach(() => vi.restoreAllMocks());
 function renderPage(user: User | null = admin) {
   vi.spyOn(catalogApi, 'categories').mockResolvedValue([]);
   vi.spyOn(authApi, 'me').mockResolvedValue(user);
+  vi.spyOn(adminSecurityApi, 'status').mockResolvedValue({ enabled: false, enabledAt: null, backupCodesRemaining: 0 });
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <MemoryRouter initialEntries={['/admin/settings']}><App /></MemoryRouter>
   </QueryClientProvider>);
@@ -42,7 +44,7 @@ describe('admin settings page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Lưu cài đặt' }));
     await screen.findByText('Cấu hình đã đổi.');
     await userEvent.click(screen.getByRole('button', { name: 'Tải cấu hình mới' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Xoá và tải cấu hình mới' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Xóa và tải cấu hình mới' }));
     await screen.findByText('Tải cấu hình thất bại.');
     expect(screen.getByLabelText('Phí giao hàng')).toHaveValue('51000');
     expect(screen.getByLabelText('Phí giao hàng')).toBeDisabled();
@@ -61,7 +63,7 @@ describe('admin settings page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Lưu cài đặt' }));
     await screen.findByText('Chưa lưu được.');
     await userEvent.click(screen.getByRole('button', { name: 'Tải cấu hình mới' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Xoá và tải cấu hình mới' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Xóa và tải cấu hình mới' }));
     try {
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
       expect(screen.getByRole('button', { name: 'Lưu cài đặt' })).toBeDisabled();
@@ -85,7 +87,7 @@ describe('admin settings page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Lưu cài đặt' }));
     await screen.findByRole('button', { name: 'Gửi lại' });
     await userEvent.click(screen.getByRole('button', { name: 'Tải cấu hình mới' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Xoá và tải cấu hình mới' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Xóa và tải cấu hình mới' }));
     await screen.findByText('Tải lại vẫn lỗi.');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.getByLabelText('Phí giao hàng')).toBeDisabled();
@@ -188,7 +190,7 @@ describe('admin settings page', () => {
     expect(screen.getByLabelText('Phí giao hàng')).toHaveValue('45000'); // draft kept
     await userEvent.click(screen.getByRole('button', { name: 'Tải cấu hình mới' }));
     serverSettings = freshSettings; // must be in place before the confirm, the refetch captures it then
-    await userEvent.click(screen.getByRole('button', { name: 'Xoá và tải cấu hình mới' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Xóa và tải cấu hình mới' }));
     await waitFor(() => expect(screen.getByLabelText('Phí giao hàng')).toHaveValue('77000'));
     expect(screen.getByLabelText('Hạn chuyển khoản')).toHaveValue('240');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();

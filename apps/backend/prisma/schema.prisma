@@ -75,6 +75,13 @@ model User {
   emailVerifiedAt DateTime? @db.Timestamptz(6)
   disabledAt DateTime? @db.Timestamptz(6)
   sessionVersion Int @default(0)
+  failedLoginAttempts Int @default(0)
+  lockedUntil DateTime? @db.Timestamptz(6)
+  totpSecretEncrypted String? @db.VarChar(255)
+  totpPendingSecretEncrypted String? @db.VarChar(255)
+  totpEnabledAt DateTime? @db.Timestamptz(6)
+  totpLastUsedStep Int?
+  totpBackupCodeHashes String[] @default([])
   createdAt DateTime @default(now()) @db.Timestamptz(6)
   updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(6)
   tokens AuthToken[]
@@ -84,6 +91,9 @@ model User {
   orderHistory OrderStatusHistory[]
   orderNotes OrderNote[]
   cancellationDecisions CancellationRequest[]
+  confirmedPayments Payment[]
+  createdRefundObligations RefundObligation[]
+  recordedRefunds Refund[]
   @@map("users")
 }
 
@@ -287,6 +297,10 @@ model Order {
   notes OrderNote[]
   notifications NotificationDelivery[]
   cancellationRequests CancellationRequest[]
+  payments Payment[]
+  paymentAllocations PaymentAllocation[]
+  refundObligations RefundObligation[]
+  refunds Refund[]
   @@index([status, createdAt])
   @@index([phone])
   @@map("orders")
@@ -400,4 +414,108 @@ model IdempotencyRecord {
   @@unique([scope, identity, key])
   @@index([expiresAt])
   @@map("idempotency_records")
+}
+
+enum PaymentExceptionKind {
+  NONE
+  OVERPAYMENT
+  LATE_PAYMENT
+  PAYMENT_AFTER_CANCELLATION
+}
+
+enum RefundObligationReason {
+  ORDER_CANCELLED
+  OVERPAYMENT
+  LATE_PAYMENT
+  PAYMENT_AFTER_CANCELLATION
+  RETURN_RECEIPT
+}
+
+enum RefundObligationStatus {
+  OPEN
+  PARTIALLY_REFUNDED
+  FULFILLED
+  VOIDED
+}
+
+enum RefundStatus {
+  PENDING
+  PROCESSING
+  SUCCEEDED
+  FAILED
+}
+
+model Payment {
+  id String @id @default(uuid()) @db.Uuid
+  orderId String? @db.Uuid
+  order Order? @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  method OrderMethod
+  amountVnd Decimal @db.Decimal(14, 0)
+  receivingAccount String @db.VarChar(80)
+  reference String @db.VarChar(120)
+  normalizedReference String @db.VarChar(120)
+  receivedAt DateTime @db.Timestamptz(6)
+  confirmedById String @db.Uuid
+  confirmedBy User @relation(fields: [confirmedById], references: [id], onDelete: Restrict)
+  note String? @db.VarChar(500)
+  exceptionKind PaymentExceptionKind @default(NONE)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  allocations PaymentAllocation[]
+  refundObligations RefundObligation[]
+  @@unique([receivingAccount, normalizedReference])
+  @@index([orderId, receivedAt])
+  @@map("payments")
+}
+
+model PaymentAllocation {
+  id String @id @default(uuid()) @db.Uuid
+  paymentId String @db.Uuid
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  orderId String @db.Uuid
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  amountVnd Decimal @db.Decimal(14, 0)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  @@unique([paymentId, orderId])
+  @@index([orderId])
+  @@map("payment_allocations")
+}
+
+model RefundObligation {
+  id String @id @default(uuid()) @db.Uuid
+  orderId String @db.Uuid
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  paymentId String? @db.Uuid
+  payment Payment? @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  reason RefundObligationReason
+  amountVnd Decimal @db.Decimal(14, 0)
+  status RefundObligationStatus @default(OPEN)
+  note String? @db.VarChar(500)
+  voidedReason String? @db.VarChar(500)
+  createdById String? @db.Uuid
+  createdBy User? @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+  refunds Refund[]
+  @@index([orderId, status])
+  @@map("refund_obligations")
+}
+
+model Refund {
+  id String @id @default(uuid()) @db.Uuid
+  obligationId String @db.Uuid
+  obligation RefundObligation @relation(fields: [obligationId], references: [id], onDelete: Restrict)
+  orderId String @db.Uuid
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  amountVnd Decimal @db.Decimal(14, 0)
+  status RefundStatus @default(PENDING)
+  reference String? @db.VarChar(120)
+  note String? @db.VarChar(500)
+  recordedById String @db.Uuid
+  recordedBy User @relation(fields: [recordedById], references: [id], onDelete: Restrict)
+  refundedAt DateTime? @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+  @@index([obligationId, status])
+  @@index([orderId, createdAt])
+  @@map("refunds")
 }

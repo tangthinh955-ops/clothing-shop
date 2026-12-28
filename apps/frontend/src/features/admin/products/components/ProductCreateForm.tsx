@@ -170,6 +170,7 @@ export function ProductCreateForm({ categories, onSubmit }: Props) {
   return (
     <Box
       component="form"
+      noValidate
       aria-label="Tạo sản phẩm nháp"
       aria-busy={pending}
       onSubmit={(event) => { void submit(event); }}
@@ -179,7 +180,7 @@ export function ProductCreateForm({ categories, onSubmit }: Props) {
           {error}
         </Alert>
       )}
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 5fr) minmax(0, 7fr)' }, alignItems: 'start', gap: 2.5 }}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 7fr) minmax(0, 5fr)' }, alignItems: 'start', gap: 2.5 }}>
         <Paper elevation={0} sx={{ p: { xs: 2.5, sm: 3.5 }, minWidth: 0 }}>
           <Stack spacing={2.5}>
             <Typography component="h2" variant="h5">Thông tin sản phẩm</Typography>
@@ -194,13 +195,12 @@ export function ProductCreateForm({ categories, onSubmit }: Props) {
             <TextField
               id={`${id}-price`}
               label="Giá bán (VND)"
-              type="number"
               value={price}
               disabled={pending}
               onChange={(event) => setPrice(event.target.value)}
               error={Boolean(priceError)}
               helperText={priceError || 'Áp dụng chung cho mọi màu và size của sản phẩm.'}
-              slotProps={{ htmlInput: { required: true, min: 1, max: 100000000, step: 1, inputMode: 'numeric' } }}
+              slotProps={{ htmlInput: { required: true, inputMode: 'numeric' } }}
             />
             <Typography variant="body2" color="text.secondary">
               Sản phẩm được lưu nháp; tồn kho từng size lấy theo số lượng ban đầu đã nhập (mặc định 0). Khách chưa xem được sản phẩm này.

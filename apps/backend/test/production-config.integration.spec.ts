@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApplication } from '../dist/application.js';
 import { readEnvironment, type AppConfig } from '../dist/config/environment.js';
 import { PrismaService } from '../dist/modules/prisma/prisma.service.js';
+import { CloudinaryStorageService } from '../dist/modules/uploads/cloudinary-storage.service.js';
 import { UploadsService } from '../dist/modules/uploads/uploads.service.js';
 
 // Production-shaped config on the _test database: HTTPS origin, real mail mode, a trusted proxy hop and an
@@ -48,7 +49,7 @@ afterAll(async () => {
 describe('production configuration on a VPS', () => {
   it('accepts admin uploads in production and stores them in the configured absolute folder', async () => {
     const owner = await db.user.findUniqueOrThrow({ where: { email: ownerEmail } });
-    const uploads = new UploadsService(db, production);
+    const uploads = new UploadsService(db, production, new CloudinaryStorageService(production));
     const image = await sharp({ create: { width: 120, height: 160, channels: 3, background: '#8899aa' } }).png().toBuffer();
     const saved = await uploads.upload(owner.id, { buffer: image, mimetype: 'image/png' });
     expect(await readdir(uploadsDir)).toEqual([`${saved.id}.webp`]);

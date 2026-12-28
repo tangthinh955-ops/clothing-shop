@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer';
-import { IsInt, IsOptional, IsString, IsUUID, Length, Max, Min } from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Max, Min } from 'class-validator';
 import { PageQuery, VersionDto } from '../../../common/dto/request.dto.js';
 import { trim } from '../../../common/dto/transforms.js';
 
@@ -13,6 +13,10 @@ export class InventoryQuery extends PageQuery {
   @IsOptional()
   @IsUUID()
   variantId?: string;
+
+  @IsOptional()
+  @IsIn(['out', 'low', 'reserved'])
+  stockState?: 'out' | 'low' | 'reserved';
 }
 
 export class AdjustmentDto extends VersionDto {

@@ -67,7 +67,7 @@ describe('admin category table, search and creation dialog (AD.3)', () => {
     expect(screen.getByRole('heading', { name: 'Áo khoác' })).toBeVisible();
 
     await userEvent.click(screen.getByRole('button', { name: /^Tất cả/ }));
-    await userEvent.type(screen.getByRole('searchbox', { name: 'Tìm danh mục' }), 'ao-thun');
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Tìm theo tên hoặc đường dẫn' }), 'ao-thun');
     expect(screen.getByRole('heading', { name: 'Áo thun' })).toBeVisible();
     expect(screen.queryByRole('heading', { name: 'Áo khoác' })).not.toBeInTheDocument();
   });
@@ -227,6 +227,22 @@ describe('admin category editing', () => {
     await userEvent.click(dialog.getByRole('button', { name: 'Lưu thay đổi' }));
     expect(await dialog.findByText('Đường dẫn không hợp lệ.')).toBeVisible();
     expect(dialog.getByLabelText('Tên danh mục')).toHaveValue('Áo thun đang nhập');
+  });
+
+  it('shows productCount link to products page and warns when disabling a category with products', async () => {
+    const withProducts = { ...category, productCount: 5 };
+    vi.spyOn(client, 'request').mockResolvedValueOnce([withProducts]);
+    renderPage();
+    const table = await screen.findByRole('table', { name: 'Bảng danh mục sản phẩm' });
+    expect(within(table).getByRole('columnheader', { name: 'Sản phẩm' })).toBeVisible();
+    expect(within(table).getByRole('link', { name: '5' })).toHaveAttribute('href', `/admin/products?categoryId=${category.id}`);
+
+    const dialog = await openEdit();
+    expect(dialog.queryByText(/Tắt danh mục này sẽ ẩn toàn bộ/)).not.toBeInTheDocument();
+    await userEvent.click(dialog.getByRole('checkbox', { name: 'Bật danh mục' }));
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      'Tắt danh mục này sẽ ẩn toàn bộ 5 sản phẩm thuộc danh mục khỏi cửa hàng.',
+    );
   });
 
   it('blocks duplicate saves and closing the dialog while a save is pending', async () => {

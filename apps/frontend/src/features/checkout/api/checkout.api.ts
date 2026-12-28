@@ -14,9 +14,11 @@ export interface QuoteItem {
   lineTotalVnd: number;
 }
 
+export type PaymentMethod = 'COD' | 'BANK_TRANSFER';
+
 export interface CheckoutQuote {
   quoteId: string;
-  method: 'COD';
+  method: PaymentMethod;
   currency: 'VND';
   items: QuoteItem[];
   subtotal: number;
@@ -25,6 +27,12 @@ export interface CheckoutQuote {
   settingsVersion: number;
   serverNow: string;
   expiresAt: string;
+}
+
+export interface PublicShopSettings {
+  shippingFeeVnd: number;
+  bankDeadlineMinutes: number;
+  bankTransferAvailable: boolean;
 }
 
 const integer = (value: unknown): value is number =>
@@ -62,20 +70,28 @@ export function parseCheckoutQuote(value: unknown): CheckoutQuote {
   if (!integer(row['subtotal']) || (row['subtotal'] as number) !== subtotal
     || !integer(row['shippingFee']) || (row['shippingFee'] as number) < 0
     || !integer(row['total']) || (row['total'] as number) !== (row['subtotal'] as number) + (row['shippingFee'] as number)
-    || row['method'] !== 'COD' || row['currency'] !== 'VND' || typeof row['quoteId'] !== 'string'
+    || (row['method'] !== 'COD' && row['method'] !== 'BANK_TRANSFER') || row['currency'] !== 'VND' || typeof row['quoteId'] !== 'string'
     || !integer(row['settingsVersion']) || !isoText(row['serverNow']) || !isoText(row['expiresAt'])) {
     throw malformed();
   }
-  return { quoteId: row['quoteId'] as string, method: 'COD', currency: 'VND', items,
+  return { quoteId: row['quoteId'] as string, method: row['method'] as PaymentMethod, currency: 'VND', items,
     subtotal: row['subtotal'] as number, shippingFee: row['shippingFee'] as number, total: row['total'] as number,
     settingsVersion: row['settingsVersion'] as number, serverNow: row['serverNow'] as string, expiresAt: row['expiresAt'] as string };
 }
 
 export const checkoutApi = {
   /** Explicit shopper action; the caller provides cart lines, prices stay server-owned. */
-  quote: async (items: readonly { variantId: string; quantity: number }[]): Promise<CheckoutQuote> =>
+  quote: async (items: readonly { variantId: string; quantity: number }[], method: PaymentMethod = 'COD'): Promise<CheckoutQuote> =>
     parseCheckoutQuote(await request<unknown>('/checkout/quote', {
       method: 'POST',
-      body: { items: items.map(({ variantId, quantity }) => ({ variantId, quantity })), method: 'COD' },
+      body: { items: items.map(({ variantId, quantity }) => ({ variantId, quantity })), method },
     })),
+  publicSettings: async (): Promise<PublicShopSettings> => {
+    const res = await request<Partial<PublicShopSettings>>('/shop-settings/public');
+    return {
+      shippingFeeVnd: typeof res?.shippingFeeVnd === 'number' ? res.shippingFeeVnd : 0,
+      bankDeadlineMinutes: typeof res?.bankDeadlineMinutes === 'number' ? res.bankDeadlineMinutes : 120,
+      bankTransferAvailable: res?.bankTransferAvailable === true,
+    };
+  },
 };

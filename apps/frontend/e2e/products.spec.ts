@@ -115,11 +115,14 @@ test('admin creates one-variant drafts, persists through refresh, handles duplic
   await firstGroup1.getByLabel('SKU Đen - M', { exact: true }).fill(sku.toLowerCase());
   await page.getByRole('button', { name: 'Lưu sản phẩm', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/products\/new$/);
-  expect(await page.getByLabel('Giá bán (VND)', { exact: true }).evaluate((element) => element instanceof HTMLInputElement && !element.validity.valid)).toBe(true);
+  await expect(page.getByText('Giá phải là số nguyên từ 1 đến 100.000.000 VND.')).toBeVisible();
   await page.getByLabel('Giá bán (VND)', { exact: true }).fill('250000');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath('product-create-mobile.png'), fullPage: true });
   await page.getByRole('button', { name: 'Lưu sản phẩm', exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/products\/[0-9a-f-]+$/);
+  await expect(page.getByText('Đã tạo sản phẩm nháp “Áo cotton nháp thử”. Bạn có thể tải ảnh và xuất bản ngay tại đây.')).toBeVisible();
+  await page.getByRole('link', { name: 'Về danh sách sản phẩm', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/products$/);
   await expect(page.getByRole('heading', { name: 'Áo cotton nháp thử', exact: true })).toBeVisible();
   await page.reload();
@@ -156,6 +159,9 @@ test('admin creates one-variant drafts, persists through refresh, handles duplic
   await expect(page.getByRole('alert')).toContainText('đã được sử dụng');
   await page.getByLabel('Đường dẫn sản phẩm', { exact: true }).fill(slugs[1]);
   await page.getByRole('button', { name: 'Lưu sản phẩm', exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/products\/[0-9a-f-]+$/);
+  await expect(page.getByText('Đã tạo sản phẩm nháp “Áo cotton nháp thứ hai”. Bạn có thể tải ảnh và xuất bản ngay tại đây.')).toBeVisible();
+  await page.getByRole('link', { name: 'Về danh sách sản phẩm', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/products$/);
   await expect(page.getByRole('heading', { name: 'Áo cotton nháp thứ hai', exact: true })).toBeVisible();
   expect(await db.product.count({ where: { slug: { in: [...slugs] } } })).toBe(2);
@@ -369,6 +375,9 @@ test('admin creates multi-size product with auto-slug/SKU in one save, views cov
   await expect(multiGroup1.getByLabel('SKU Đen - S', { exact: true })).toHaveValue(expectedSku2);
 
   await page.getByRole('button', { name: 'Lưu sản phẩm', exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/products\/[0-9a-f-]+$/);
+  await expect(page.getByText(`Đã tạo sản phẩm nháp “${multiName}”. Bạn có thể tải ảnh và xuất bản ngay tại đây.`)).toBeVisible();
+  await page.getByRole('link', { name: 'Về danh sách sản phẩm', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/products$/);
   const table = page.getByRole('table', { name: 'Bảng sản phẩm' });
   const createdRow = table.getByRole('row').filter({ hasText: multiName });

@@ -1,7 +1,12 @@
 import { request } from '../../../../shared/api/client';
 
+export type InventoryStockState = 'out' | 'low' | 'reserved';
+
 export interface InventoryItem {
   variantId: string;
+  productId?: string;
+  productStatus?: 'DRAFT' | 'PUBLISHED' | 'HIDDEN';
+  variantActive?: boolean;
   sku: string;
   size: string;
   color: string;
@@ -65,10 +70,11 @@ export const inventoryKey = ['admin-inventory'] as const;
 export const MOVEMENT_PAGE_SIZE = 10;
 
 export const inventoryApi = {
-  list: (q: string, page: number, variantId?: string) => {
+  list: (q: string, page: number, variantId?: string, stockState?: InventoryStockState) => {
     const search = new URLSearchParams();
     if (variantId) search.set('variantId', variantId);
     if (q) search.set('q', q);
+    if (stockState) search.set('stockState', stockState);
     search.set('page', String(page));
     search.set('pageSize', '24');
     return request<InventoryList>(`/admin/inventory?${search.toString()}`);

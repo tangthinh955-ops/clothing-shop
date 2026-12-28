@@ -1,5 +1,5 @@
 import { request } from '../../../../shared/api/client';
-import type { OrderStatus } from '../../../orders/api/orders.api';
+import type { OrderStatus, PaymentSummaryView, VietQrView } from '../../../orders/api/orders.api';
 
 export interface AdminOrderRow {
   id: string;
@@ -20,12 +20,16 @@ export interface AdminOrderList {
   total: number;
   page: number;
   pageSize: number;
+  statusCounts?: Record<OrderStatus, number> & { all: number; pendingCancelRequests: number };
 }
 
 export interface AdminOrderFilters {
   status: string;
   q: string;
   page: number;
+  from?: string;
+  to?: string;
+  hasCancelRequest?: boolean;
 }
 
 export interface AdminOrderItem {
@@ -37,6 +41,7 @@ export interface AdminOrderItem {
   unitPriceVnd: number;
   quantity: number;
   lineTotalVnd: number;
+  thumbnailUrl?: string | null;
 }
 
 export interface AdminOrderHistoryEntry {
@@ -92,6 +97,8 @@ export interface AdminOrderDetail {
   history: AdminOrderHistoryEntry[];
   notes: AdminOrderNote[];
   cancellationRequests: AdminCancellationRequest[];
+  paymentSummary?: PaymentSummaryView;
+  vietQr?: VietQrView | null;
 }
 
 export interface AdminOrderTransition {
@@ -99,6 +106,12 @@ export interface AdminOrderTransition {
   code: string;
   status: OrderStatus;
   version: number;
+}
+
+export interface ReturnReceiptItemInput {
+  variantId: string;
+  receivedQuantity: number;
+  restockableQuantity: number;
 }
 
 // M4.5.8: refusing a request never moves the status, so the answer names the request and the
@@ -110,15 +123,41 @@ export interface AdminCancellationDecision {
   order: { id: string; code: string; status: OrderStatus; version: number };
 }
 
+export interface AdminInstagramOrderInput {
+  method: 'COD' | 'BANK_TRANSFER';
+  items: Array<{ variantId: string; quantity: number }>;
+  contact: { name: string; phone: string; email?: string };
+  address: { province: string; district?: string; ward: string; addressLine: string };
+  note?: string;
+  internalNote?: string;
+}
+
+export interface AdminInstagramOrderCreated {
+  id: string;
+  code: string;
+  status: 'PENDING';
+  source: 'INSTAGRAM';
+  method: 'COD' | 'BANK_TRANSFER';
+  subtotalVnd: number;
+  shippingFeeVnd: number;
+  totalVnd: number;
+  lookupToken?: string;
+  vietQr?: VietQrView | null;
+}
+
 export const ADMIN_ORDERS_PAGE_SIZE = 20;
 export const adminOrdersKey = ['admin-orders'] as const;
+export const adminOrderDetailKey = (orderId: string) => [...adminOrdersKey, 'detail', orderId] as const;
 
 export const adminOrdersApi = {
   // GET /api/v1/admin/orders — ADMIN only; newest first, filtered by delivery status and code/phone/name.
-  list({ status, q, page }: AdminOrderFilters) {
+  list({ status, q, page, from, to, hasCancelRequest }: AdminOrderFilters) {
     const search = new URLSearchParams();
     if (status) search.set('status', status);
     if (q) search.set('q', q);
+    if (from) search.set('from', from);
+    if (to) search.set('to', to);
+    if (hasCancelRequest) search.set('hasCancelRequest', 'true');
     search.set('page', String(page));
     search.set('pageSize', String(ADMIN_ORDERS_PAGE_SIZE));
     return request<AdminOrderList>(`/admin/orders?${search.toString()}`);
@@ -147,6 +186,16 @@ export const adminOrdersApi = {
     return request<AdminOrderTransition>(`/admin/orders/${encodeURIComponent(id)}/deliver`,
       { method: 'POST', body: { expectedVersion, deliveredAt }, idempotencyKey });
   },
+  // POST /api/v1/admin/orders/:id/delivery-failure — SHIPPED to DELIVERY_FAILED; stock does not change yet.
+  failDelivery(id: string, expectedVersion: number, reason: string, idempotencyKey: string) {
+    return request<AdminOrderTransition>(`/admin/orders/${encodeURIComponent(id)}/delivery-failure`,
+      { method: 'POST', body: { expectedVersion, reason }, idempotencyKey });
+  },
+  // POST /api/v1/admin/orders/:id/return-receipt — DELIVERY_FAILED to RETURNED_TO_SHOP; restocks verified return items once.
+  receiveReturn(id: string, expectedVersion: number, reason: string, items: ReturnReceiptItemInput[], idempotencyKey: string) {
+    return request<AdminOrderTransition>(`/admin/orders/${encodeURIComponent(id)}/return-receipt`,
+      { method: 'POST', body: { expectedVersion, reason, items }, idempotencyKey });
+  },
   // POST /api/v1/admin/orders/:id/cancel — before handover only; releases held stock once; the customer sees the reason.
   cancel(id: string, expectedVersion: number, reason: string, idempotencyKey: string) {
     return request<AdminOrderTransition>(`/admin/orders/${encodeURIComponent(id)}/cancel`,
@@ -161,5 +210,13 @@ export const adminOrdersApi = {
   // POST /api/v1/admin/orders/:id/notes — append-only internal note; the key makes a resend safe.
   addNote(id: string, body: string, idempotencyKey: string) {
     return request<AdminOrderNote>(`/admin/orders/${encodeURIComponent(id)}/notes`, { method: 'POST', body: { body }, idempotencyKey });
+  },
+  // POST /api/v1/admin/orders/instagram — create an Instagram COD order and reserve stock once.
+  createInstagramOrder(input: AdminInstagramOrderInput, idempotencyKey: string) {
+    return request<AdminInstagramOrderCreated>('/admin/orders/instagram', {
+      method: 'POST',
+      body: input,
+      idempotencyKey,
+    });
   },
 };

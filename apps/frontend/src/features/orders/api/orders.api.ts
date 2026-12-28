@@ -29,10 +29,36 @@ export interface OrderDetailRecipient {
 export type OrderStatus = 'PENDING' | 'CONFIRMED' | 'PACKING' | 'SHIPPED' | 'DELIVERED'
   | 'CANCELLED' | 'DELIVERY_FAILED' | 'RETURNED_TO_SHOP';
 
+export type PaymentMethod = 'COD' | 'BANK_TRANSFER';
+
+export interface PaymentSummaryView {
+  paymentStatus: 'UNPAID' | 'PARTIALLY_PAID' | 'PAID';
+  totalVnd: number;
+  allocatedVnd: number;
+  receivedVnd: number;
+  remainingVnd: number;
+  refundObligationVnd: number;
+  refundedVnd: number;
+  openRefundObligationVnd: number;
+  hasExceptions: boolean;
+}
+
+export interface VietQrView {
+  payload: string;
+  svgDataUrl: string;
+  bankName: string;
+  bankBin: string;
+  bankAccountNumber: string;
+  bankAccountName: string;
+  amountVnd: number;
+  content: string;
+  deadlineAt: string;
+}
+
 export interface OrderDetailView {
   code: string;
   status: OrderStatus;
-  method: 'COD';
+  method: PaymentMethod;
   currency: 'VND';
   createdAt: string;
   items: OrderDetailItem[];
@@ -45,6 +71,8 @@ export interface OrderDetailView {
   cancellationRequest: { status: 'PENDING'; reason: string; createdAt: string } | null;
   // The shop's latest refusal (M4.5.8), only while the order still packs and no newer ask is waiting.
   cancellationDecision: { status: 'REJECTED'; reason: string; decidedAt: string } | null;
+  paymentSummary?: PaymentSummaryView;
+  vietQr?: VietQrView | null;
 }
 
 export interface OrderDetailTimelineEntry {
@@ -63,6 +91,8 @@ export interface OrderDetailResult {
 
 const STATUSES: readonly string[] = ['PENDING', 'CONFIRMED', 'PACKING', 'SHIPPED', 'DELIVERED',
   'CANCELLED', 'DELIVERY_FAILED', 'RETURNED_TO_SHOP'];
+const METHODS: readonly string[] = ['COD', 'BANK_TRANSFER'];
+const PAYMENT_STATUSES: readonly string[] = ['UNPAID', 'PARTIALLY_PAID', 'PAID'];
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const integer = (value: unknown): value is number =>
@@ -81,6 +111,55 @@ const MAX_FEE_VND = 100_000_000;
 
 function malformed(): ApiError {
   return new ApiError('INVALID_RESPONSE', 'Chưa đọc được thông tin đơn hàng. Vui lòng thử lại.', 200);
+}
+
+export function parsePaymentSummary(value: unknown, errorFactory: () => ApiError = malformed): PaymentSummaryView | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw errorFactory();
+  const row = value as Record<string, unknown>;
+  if (typeof row['paymentStatus'] !== 'string' || !PAYMENT_STATUSES.includes(row['paymentStatus'])
+    || !integer(row['totalVnd']) || !integer(row['allocatedVnd']) || !integer(row['receivedVnd'])
+    || !integer(row['remainingVnd']) || !integer(row['refundObligationVnd'])
+    || !integer(row['refundedVnd']) || !integer(row['openRefundObligationVnd'])
+    || typeof row['hasExceptions'] !== 'boolean') {
+    throw errorFactory();
+  }
+  return {
+    paymentStatus: row['paymentStatus'] as PaymentSummaryView['paymentStatus'],
+    totalVnd: row['totalVnd'],
+    allocatedVnd: row['allocatedVnd'],
+    receivedVnd: row['receivedVnd'],
+    remainingVnd: row['remainingVnd'],
+    refundObligationVnd: row['refundObligationVnd'],
+    refundedVnd: row['refundedVnd'],
+    openRefundObligationVnd: row['openRefundObligationVnd'],
+    hasExceptions: row['hasExceptions'],
+  };
+}
+
+export function parseVietQr(value: unknown, errorFactory: () => ApiError = malformed): VietQrView | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) throw errorFactory();
+  const row = value as Record<string, unknown>;
+  if (typeof row['payload'] !== 'string' || typeof row['svgDataUrl'] !== 'string'
+    || typeof row['bankName'] !== 'string' || typeof row['bankBin'] !== 'string'
+    || typeof row['bankAccountNumber'] !== 'string' || typeof row['bankAccountName'] !== 'string'
+    || !integer(row['amountVnd']) || (row['amountVnd'] as number) < 1
+    || typeof row['content'] !== 'string' || !iso(row['deadlineAt'])) {
+    throw errorFactory();
+  }
+  return {
+    payload: row['payload'],
+    svgDataUrl: row['svgDataUrl'],
+    bankName: row['bankName'],
+    bankBin: row['bankBin'],
+    bankAccountNumber: row['bankAccountNumber'],
+    bankAccountName: row['bankAccountName'],
+    amountVnd: row['amountVnd'],
+    content: row['content'],
+    deadlineAt: row['deadlineAt'],
+  };
 }
 
 /** Strict runtime read of the guest order view; everything here is what the customer is shown. */
@@ -115,7 +194,7 @@ export function parseOrderDetailView(value: unknown): OrderDetailResult {
   }
   if (typeof order['code'] !== 'string' || order['code'].length === 0 || order['code'].length > 24
     || typeof order['status'] !== 'string' || !STATUSES.includes(order['status'])
-    || order['method'] !== 'COD' || order['currency'] !== 'VND'
+    || typeof order['method'] !== 'string' || !METHODS.includes(order['method']) || order['currency'] !== 'VND'
     || !iso(order['createdAt'])
     || !integer(order['subtotal']) || (order['subtotal'] as number) !== subtotal || (order['subtotal'] as number) > MAX_TOTAL_VND
     || !integer(order['shippingFee']) || (order['shippingFee'] as number) < 0 || (order['shippingFee'] as number) > MAX_FEE_VND
@@ -167,9 +246,11 @@ export function parseOrderDetailView(value: unknown): OrderDetailResult {
       actorLabel: row['actorLabel'] as string, reason: row['reason'] as string | null,
       version: row['version'] as number, at: row['at'] as string });
   }
+  const paymentSummary = parsePaymentSummary(order['paymentSummary']);
+  const vietQr = parseVietQr(order['vietQr']);
   return {
     order: {
-      code: order['code'] as string, status: order['status'] as OrderStatus, method: 'COD', currency: 'VND',
+      code: order['code'] as string, status: order['status'] as OrderStatus, method: order['method'] as PaymentMethod, currency: 'VND',
       createdAt: order['createdAt'] as string, items,
       subtotal: order['subtotal'] as number, shippingFee: order['shippingFee'] as number, total: order['total'] as number,
       recipient: { name: recipientRow['name'] as string, phone: recipientRow['phone'] as string,
@@ -183,6 +264,8 @@ export function parseOrderDetailView(value: unknown): OrderDetailResult {
         status: 'REJECTED', reason: (decision as Record<string, unknown>)['reason'] as string,
         decidedAt: (decision as Record<string, unknown>)['decidedAt'] as string,
       },
+      ...(paymentSummary !== undefined ? { paymentSummary } : {}),
+      ...(vietQr !== undefined ? { vietQr } : {}),
     },
     timeline,
   };

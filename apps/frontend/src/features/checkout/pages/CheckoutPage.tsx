@@ -1,7 +1,9 @@
-import { Alert, Box, Button, Stack, Typography } from '@mui/material';
-import { useEffect } from 'react';
+import { Alert, Box, Button, FormControl, FormControlLabel, FormLabel, Radio, RadioGroup, Stack, Typography } from '@mui/material';
+import { useQuery } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router';
 import { useCart } from '../../cart/CartProvider';
+import { checkoutApi, type PaymentMethod } from '../api/checkout.api';
 import { ContactAddressForm } from '../components/ContactAddressForm';
 import { OrderConfirmation } from '../components/OrderConfirmation';
 import { describeQuoteChanges, QuoteSummary } from '../components/QuoteSummary';
@@ -18,9 +20,21 @@ function expiryLine(remainingMs: number | null): string {
 export function CheckoutPage() {
   const cart = useCart();
   const navigate = useNavigate();
-  const { phase, quote, pendingQuote, error: quoteError, remainingMs, fetchQuote, acceptPending } = useCheckoutQuote(cart.items);
+  const [method, setMethod] = useState<PaymentMethod>('COD');
+  const publicSettings = useQuery({
+    queryKey: ['shop-settings', 'public'],
+    queryFn: checkoutApi.publicSettings,
+    retry: false,
+  });
+  const bankTransferAvailable = publicSettings.data?.bankTransferAvailable === true;
+  const effectiveMethod: PaymentMethod = bankTransferAvailable ? method : 'COD';
+  const { phase, quote, pendingQuote, error: quoteError, remainingMs, fetchQuote, acceptPending } = useCheckoutQuote(
+    cart.items,
+    effectiveMethod,
+  );
   const { phase: submitPhase, result, error: submitError, fieldErrors, submit, retry, dismiss, markCartHandled, cartHandled,
     cartCleared, draft, setDraft } = useCreateOrder(quote);
+  const lastMethodRef = useRef<PaymentMethod>(effectiveMethod);
 
   // On success: clear the cart only when the live cart is still the one that was submitted. The
   // once-per-command guard lives in the provider (review fix 6) so a page remount cannot re-run it
@@ -42,6 +56,15 @@ export function CheckoutPage() {
     if (phase !== 'idle' || !cartHasItems || submitPhase !== 'idle') return;
     void fetchQuote();
   }, [phase, cartHasItems, submitPhase, fetchQuote]);
+
+  // Changing payment method re-fetches the quote with the selected method.
+  useEffect(() => {
+    if (lastMethodRef.current === effectiveMethod) return;
+    lastMethodRef.current = effectiveMethod;
+    if (phase !== 'idle' && cartHasItems && submitPhase === 'idle') {
+      void fetchQuote();
+    }
+  }, [effectiveMethod, phase, cartHasItems, submitPhase, fetchQuote]);
 
   // An unclear outcome (review fix 4) survives quote expiry, cart edits and an empty cart: the
   // shopper must resolve it through Gửi lại before anything else happens on this page.
@@ -92,12 +115,35 @@ export function CheckoutPage() {
   const serverFieldErrors = submitPhase === 'failed' ? fieldErrors : {};
 
   return <Box sx={{ py: { xs: 2, md: 4 }, maxWidth: 820, mx: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
-    <title>{pageTitle('Đặt hàng COD')}</title>
-    <Typography variant="h4" component="h1">Đặt hàng — thanh toán khi nhận hàng</Typography>
-    <Typography sx={{ color: 'text.secondary' }}>
-      Bước xem báo giá và nhập thông tin nhận hàng. Phương thức hiện tại: thanh toán khi nhận hàng (COD).
-      Chưa có bước thanh toán trực tuyến.
+    <title>{pageTitle(effectiveMethod === 'BANK_TRANSFER' ? 'Đặt hàng chuyển khoản' : 'Đặt hàng COD')}</title>
+    <Typography variant="h4" component="h1">
+      {effectiveMethod === 'BANK_TRANSFER'
+        ? 'Đặt hàng — chuyển khoản ngân hàng (VietQR)'
+        : 'Đặt hàng — thanh toán khi nhận hàng'}
     </Typography>
+    <Typography sx={{ color: 'text.secondary' }}>
+      Bước xem báo giá và nhập thông tin nhận hàng.{' '}
+      {effectiveMethod === 'BANK_TRANSFER'
+        ? 'Phương thức hiện tại: chuyển khoản ngân hàng qua mã VietQR.'
+        : 'Phương thức hiện tại: thanh toán khi nhận hàng (COD).'}
+    </Typography>
+    <FormControl component="fieldset" disabled={formLocked}>
+      <FormLabel component="legend">Phương thức thanh toán</FormLabel>
+      <RadioGroup
+        row
+        name="payment-method"
+        value={effectiveMethod}
+        onChange={(event) => {
+          const next = event.target.value;
+          if (next === 'COD' || next === 'BANK_TRANSFER') setMethod(next);
+        }}
+      >
+        <FormControlLabel value="COD" control={<Radio />} label="Thanh toán khi nhận hàng (COD)" />
+        {bankTransferAvailable && (
+          <FormControlLabel value="BANK_TRANSFER" control={<Radio />} label="Chuyển khoản ngân hàng (VietQR)" />
+        )}
+      </RadioGroup>
+    </FormControl>
     <Stack direction="row" spacing={2} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
       {showQuoteAction && <Button variant="contained" disabled={quoteBusy || formLocked} onClick={() => { void fetchQuote(); }}>
         {quoteBusy ? 'Đang lấy báo giá…' : quoteAction}
@@ -146,7 +192,11 @@ export function CheckoutPage() {
       <ContactAddressForm value={draft} disabled={formLocked} serverErrors={serverFieldErrors}
         onChange={setDraft} onSubmit={(values) => { setDraft(values); void submit(values); }}
         submitDisabled={!quoteAccepted || formLocked}
-        submitLabel={submitPhase === 'pending' ? 'Đang đặt hàng…' : 'Đặt hàng COD'} />
+        submitLabel={submitPhase === 'pending'
+          ? 'Đang đặt hàng…'
+          : effectiveMethod === 'BANK_TRANSFER'
+            ? 'Đặt hàng & lấy mã VietQR'
+            : 'Đặt hàng COD'} />
       {submitPhase === 'failed' && submitError && <Alert severity="error" role="alert">{submitError}</Alert>}
     </>}
   </Box>;

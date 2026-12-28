@@ -80,12 +80,50 @@ export class InventoryService {
     }
   }
   async list(query: InventoryQuery) {
-    const where: Prisma.VariantWhereInput = { ...(query.variantId ? { id: query.variantId } : {}),
-      ...(query.q ? { OR: [{ sku: { contains: query.q, mode: 'insensitive' } }, { product: { name: { contains: query.q, mode: 'insensitive' } } }] } : {}) };
-    const [rows, total] = await Promise.all([this.db.variant.findMany({ where, include: { inventory: true, product: { select: { name: true } } }, orderBy: [{ sku: 'asc' }, { id: 'asc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize }), this.db.variant.count({ where })]);
-    return { items: rows.map((v) => ({ variantId: v.id, sku: v.sku, size: v.size, color: v.color, productName: v.product.name,
-      onHand: v.inventory?.onHand ?? 0, reserved: v.inventory?.reserved ?? 0, version: v.inventory?.version ?? 0,
-      available: (v.inventory?.onHand ?? 0) - (v.inventory?.reserved ?? 0) })), total, page: query.page, pageSize: query.pageSize };
+    let stockIds: string[] | undefined;
+    if (query.stockState) {
+      const matched =
+        query.stockState === 'out'
+          ? await this.db.$queryRaw<Array<{ id: string }>>`SELECT v.id FROM variants v LEFT JOIN inventory i ON i."variantId" = v.id WHERE COALESCE(i."onHand", 0) - COALESCE(i."reserved", 0) <= 0`
+          : query.stockState === 'low'
+            ? await this.db.$queryRaw<Array<{ id: string }>>`SELECT v.id FROM variants v LEFT JOIN inventory i ON i."variantId" = v.id WHERE COALESCE(i."onHand", 0) - COALESCE(i."reserved", 0) BETWEEN 1 AND 3`
+            : await this.db.$queryRaw<Array<{ id: string }>>`SELECT v.id FROM variants v LEFT JOIN inventory i ON i."variantId" = v.id WHERE COALESCE(i."reserved", 0) > 0`;
+      stockIds = matched.map((row) => row.id);
+    }
+    const where: Prisma.VariantWhereInput = {
+      ...(query.variantId ? { id: query.variantId } : {}),
+      ...(query.q ? { OR: [{ sku: { contains: query.q, mode: 'insensitive' } }, { product: { name: { contains: query.q, mode: 'insensitive' } } }] } : {}),
+      ...(stockIds ? { AND: [{ id: { in: stockIds } }] } : {}),
+    };
+    const [rows, total] = await Promise.all([
+      this.db.variant.findMany({
+        where,
+        include: { inventory: true, product: { select: { id: true, name: true, status: true } } },
+        orderBy: [{ sku: 'asc' }, { id: 'asc' }],
+        skip: (query.page - 1) * query.pageSize,
+        take: query.pageSize,
+      }),
+      this.db.variant.count({ where }),
+    ]);
+    return {
+      items: rows.map((v) => ({
+        variantId: v.id,
+        sku: v.sku,
+        size: v.size,
+        color: v.color,
+        productName: v.product.name,
+        productId: v.product.id,
+        productStatus: v.product.status,
+        variantActive: v.active,
+        onHand: v.inventory?.onHand ?? 0,
+        reserved: v.inventory?.reserved ?? 0,
+        version: v.inventory?.version ?? 0,
+        available: (v.inventory?.onHand ?? 0) - (v.inventory?.reserved ?? 0),
+      })),
+      total,
+      page: query.page,
+      pageSize: query.pageSize,
+    };
   }
   async movements(query: InventoryQuery) {
     const where = { ...(query.variantId ? { variantId: query.variantId } : {}), ...(query.q ? { variant: { sku: { contains: query.q, mode: 'insensitive' as const } } } : {}) };

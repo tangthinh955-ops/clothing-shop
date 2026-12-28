@@ -1,0 +1,44 @@
+services:
+  - type: web
+    name: adecy-api
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci && npm run db:generate --workspace=@clothing/backend && npm run build --workspace=@clothing/backend
+    preDeployCommand: npm run db:migrate --workspace=@clothing/backend
+    startCommand: npm run start --workspace=@clothing/backend
+    healthCheckPath: /api/v1/health/live
+    envVars:
+      - key: NODE_VERSION
+        value: 24.22.1
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: SWAGGER_ENABLED
+        value: "false"
+      - key: TRUST_PROXY
+        value: "2"
+      - key: UPLOAD_STORAGE
+        value: cloudinary
+      - key: CLOUDINARY_FOLDER
+        value: adecy-products
+      - key: MAIL_MODE
+        value: resend
+      # Điền các giá trị thật trực tiếp trên Render Dashboard (không commit vào Git):
+      - key: APP_ORIGIN
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: MAIL_FROM
+        sync: false

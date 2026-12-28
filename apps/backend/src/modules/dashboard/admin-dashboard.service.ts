@@ -38,6 +38,8 @@ export class AdminDashboardService {
       pendingOrdersCount,
       packingOrdersCount,
       pendingCancellationRequestsCount,
+      failedEmailDeliveriesCount,
+      openRefundObligationsCount,
       publishedProductsCount,
       draftProductsCount,
       activeCategoriesCount,
@@ -50,7 +52,7 @@ export class AdminDashboardService {
           status: 'DELIVERED',
           ...(rangeStart ? { OR: [{ deliveredAt: { gte: rangeStart } }, { deliveredAt: null, createdAt: { gte: rangeStart } }] } : {}),
         },
-        select: { totalVnd: true, deliveredAt: true, createdAt: true },
+        select: { subtotalVnd: true, shippingFeeVnd: true, totalVnd: true, deliveredAt: true, createdAt: true },
       }),
       this.db.order.findMany({
         ...(rangeStart ? { where: { createdAt: { gte: rangeStart } } } : {}),
@@ -68,6 +70,8 @@ export class AdminDashboardService {
       this.db.order.count({ where: { status: 'PENDING' } }),
       this.db.order.count({ where: { status: 'PACKING' } }),
       this.db.cancellationRequest.count({ where: { status: 'PENDING', order: { status: 'PACKING' } } }),
+      this.db.notificationDelivery.count({ where: { status: 'FAILED', nextAttemptAt: null } }),
+      this.db.refundObligation.count({ where: { status: { in: ['OPEN', 'PARTIALLY_REFUNDED'] } } }),
       this.db.product.count({ where: { status: 'PUBLISHED' } }),
       this.db.product.count({ where: { status: 'DRAFT' } }),
       this.db.category.count({ where: { active: true } }),
@@ -89,6 +93,7 @@ export class AdminDashboardService {
         take: RECENT_ORDERS_LIMIT,
       }),
       this.db.order.findMany({
+        where: { status: { in: [...IN_PROGRESS_STATUSES] } },
         select: {
           id: true, code: true, status: true, recipientName: true, totalVnd: true, createdAt: true,
           items: { select: { quantity: true } },
@@ -100,6 +105,8 @@ export class AdminDashboardService {
     ]);
 
     const deliveredRevenueVnd = deliveredOrders.reduce((sum, order) => sum + Number(order.totalVnd), 0);
+    const deliveredGoodsRevenueVnd = deliveredOrders.reduce((sum, order) => sum + Number(order.subtotalVnd), 0);
+    const deliveredShippingFeeVnd = deliveredOrders.reduce((sum, order) => sum + Number(order.shippingFeeVnd), 0);
     const inProgressOrders = createdRangeOrders.filter((order) => IN_PROGRESS_STATUSES.includes(order.status));
     const inProgressValueVnd = inProgressOrders.reduce((sum, order) => sum + Number(order.totalVnd), 0);
     const cancelledOrdersCount = createdRangeOrders.filter((order) => order.status === 'CANCELLED').length;
@@ -188,6 +195,8 @@ export class AdminDashboardService {
       generatedAt: now.toISOString(),
       summary: {
         deliveredRevenueVnd,
+        deliveredGoodsRevenueVnd,
+        deliveredShippingFeeVnd,
         deliveredOrdersCount: deliveredOrders.length,
         inProgressValueVnd,
         inProgressOrdersCount: inProgressOrders.length,
@@ -198,6 +207,8 @@ export class AdminDashboardService {
         pendingOrdersCount,
         packingOrdersCount,
         pendingCancellationRequestsCount,
+        failedEmailDeliveriesCount,
+        openRefundObligationsCount,
         lowStockVariantsCount: lowStockAll.length,
         outOfStockVariantsCount: lowStockAll.filter((item) => item.available <= 0).length,
       },

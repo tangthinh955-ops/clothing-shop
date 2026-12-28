@@ -11,6 +11,7 @@ import { AuthPage } from '../features/auth/pages/AuthPage';
 import { VerifyPage } from '../features/auth/pages/VerifyPage';
 import { AccountPage } from '../features/account/AccountPage';
 import { AdminPage } from '../features/admin/AdminPage';
+import { AdminInstagramOrderCreatePage } from '../features/admin/orders/pages/AdminInstagramOrderCreatePage';
 import { AdminOrderDetailPage } from '../features/admin/orders/pages/AdminOrderDetailPage';
 import { AdminOrdersPage } from '../features/admin/orders/pages/AdminOrdersPage';
 import { CategoriesPage } from '../features/admin/categories/pages/CategoriesPage';
@@ -19,6 +20,7 @@ import { ProductsPage } from '../features/admin/products/pages/ProductsPage';
 import { ProductCreatePage } from '../features/admin/products/pages/ProductCreatePage';
 import { ProductEditPage } from '../features/admin/products/pages/ProductEditPage';
 import { SettingsPage } from '../features/admin/settings/pages/SettingsPage';
+import { AdminNotFoundPage } from '../features/admin/shared/components/AdminNotFoundPage';
 import { CatalogPage } from '../features/catalog/pages/CatalogPage';
 import { HomePage } from '../features/catalog/pages/HomePage';
 import { ProductDetailPage } from '../features/catalog/pages/ProductDetailPage';
@@ -59,9 +61,10 @@ export function App() {
         <Route path="products/new" element={<ProductCreatePage />} />
         <Route path="products/:productId" element={<ProductEditPage />} />
         <Route path="orders" element={<AdminOrdersPage />} />
+        <Route path="orders/new" element={<AdminInstagramOrderCreatePage />} />
         <Route path="orders/:orderId" element={<AdminOrderDetailPage />} />
         <Route path="settings" element={<SettingsPage />} />
-        <Route path="*" element={<NotFoundPage />} />
+        <Route path="*" element={<AdminNotFoundPage />} />
       </Route>
     </Routes>
     </OrderSubmissionProvider>

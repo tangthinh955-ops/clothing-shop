@@ -1,4 +1,4 @@
-import { Alert, Box, Button, Checkbox, FormControlLabel, Stack, TextField } from '@mui/material';
+import { Alert, Box, Button, Checkbox, DialogActions, FormControlLabel, Stack, TextField } from '@mui/material';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ApiError } from '../../../../shared/api/client';
 import { slugifyVietnamese } from '../../shared/slugify';
@@ -8,12 +8,13 @@ interface Props {
   onSubmit: (input: CategoryInput) => Promise<void>;
   mode?: 'create' | 'edit';
   initialValues?: CategoryInput;
+  productCount?: number;
   disabled?: boolean;
   onCancel?: () => void;
   onPendingChange?: (pending: boolean) => void;
 }
 
-export function CategoryForm({ onSubmit, mode = 'create', initialValues, disabled = false, onCancel, onPendingChange }: Props) {
+export function CategoryForm({ onSubmit, mode = 'create', initialValues, productCount = 0, disabled = false, onCancel, onPendingChange }: Props) {
   const [name, setName] = useState(initialValues?.name ?? '');
   const [slug, setSlug] = useState(initialValues?.slug ?? '');
   const [slugTouched, setSlugTouched] = useState(mode === 'edit' || Boolean(initialValues?.slug));
@@ -77,7 +78,7 @@ export function CategoryForm({ onSubmit, mode = 'create', initialValues, disable
     }
   }
 
-  return <Box component="form" aria-label={label} aria-busy={locked}
+  return <Box component="form" noValidate aria-label={label} aria-busy={locked}
     onSubmit={(event) => { void submit(event); }}>
     <Stack spacing={2.5}>
       {error && <Alert severity="error" ref={errorSummary} tabIndex={-1}>{error}</Alert>}
@@ -111,12 +112,17 @@ export function CategoryForm({ onSubmit, mode = 'create', initialValues, disable
         label={mode === 'edit' ? 'Bật danh mục' : 'Bật danh mục khi tạo'}
         control={<Checkbox name="active" checked={active} disabled={locked} onChange={(event) => setActive(event.target.checked)} />}
       />
-      <Stack direction={{ xs: 'column', sm: 'row-reverse' }} spacing={1.5} sx={{ pt: 0.5 }}>
+      {mode === 'edit' && !active && productCount > 0 && (
+        <Alert severity="warning">
+          Tắt danh mục này sẽ ẩn toàn bộ {productCount} sản phẩm thuộc danh mục khỏi cửa hàng.
+        </Alert>
+      )}
+      <DialogActions sx={{ px: 0, pb: 0, pt: 1, gap: 1, flexWrap: 'wrap' }}>
+        {onCancel && <Button type="button" variant="text" onClick={onCancel} disabled={locked}>Hủy</Button>}
         <Button type="submit" variant="contained" disabled={locked} sx={{ minWidth: 140 }}>
           {pending ? 'Đang lưu…' : mode === 'edit' ? 'Lưu thay đổi' : 'Lưu danh mục'}
         </Button>
-        {onCancel && <Button type="button" variant="outlined" onClick={onCancel} disabled={locked}>Hủy</Button>}
-      </Stack>
+      </DialogActions>
     </Stack>
   </Box>;
 }

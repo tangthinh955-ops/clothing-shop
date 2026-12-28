@@ -1,6 +1,6 @@
 import { Box, Stack, Typography } from '@mui/material';
 import { useState } from 'react';
-import { adminPalette } from '../../../../theme/adminTheme';
+import { adminPalette, adminRadius } from '../../../../theme/adminTheme';
 import { formatMoney } from '../../../catalog/catalogFormat';
 import type { DashboardRevenueDay } from '../api/dashboard.api';
 
@@ -48,7 +48,7 @@ export function RevenueChart({ days }: Props) {
           <Typography variant="caption" sx={{ color: 'text.secondary' }}>Doanh thu đã giao</Typography>
         </Stack>
         <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
-          <Box aria-hidden sx={{ width: 12, height: 12, borderRadius: '3px', bgcolor: '#cde0e2' }} />
+          <Box aria-hidden sx={{ width: 12, height: 12, borderRadius: '3px', bgcolor: adminPalette.chartSecondary }} />
           <Typography variant="caption" sx={{ color: 'text.secondary' }}>Tổng giá trị đơn (trừ đơn hủy)</Typography>
         </Stack>
       </Stack>
@@ -59,7 +59,7 @@ export function RevenueChart({ days }: Props) {
 
     {!hasAnyValue ? (
       <Box sx={{
-        py: 6, px: 2, textAlign: 'center', borderRadius: 2,
+        py: 6, px: 2, textAlign: 'center', borderRadius: adminRadius.sm,
         bgcolor: adminPalette.surfaceMuted, border: `1px dashed ${adminPalette.borderStrong}`,
       }}>
         <Typography variant="body2" color="text.secondary">
@@ -68,8 +68,21 @@ export function RevenueChart({ days }: Props) {
       </Box>
     ) : (
       <Box sx={{ width: '100%', overflow: 'hidden' }}>
-        <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Biểu đồ doanh thu theo ngày"
-          style={{ width: '100%', height: 'auto', display: 'block' }}>
+        <Box
+          component="svg"
+          viewBox={`0 0 ${width} ${height}`}
+          role="img"
+          aria-label="Biểu đồ doanh thu theo ngày"
+          sx={{
+            width: '100%',
+            height: 'auto',
+            display: 'block',
+            '& g[role="button"]:focus-visible': {
+              outline: `2px solid ${adminPalette.primary}`,
+              outlineOffset: '2px',
+            },
+          }}
+        >
           {ticks.map((tick) => {
             const y = padTop + plotH - (maxVal > 0 ? (tick / maxVal) * plotH : 0);
             return <g key={tick}>
@@ -93,11 +106,12 @@ export function RevenueChart({ days }: Props) {
               onMouseEnter={() => setActiveIndex(index)}
               onFocus={() => setActiveIndex(index)}
               onMouseLeave={() => setActiveIndex(null)}
-              style={{ cursor: 'pointer', outline: 'none' }}
+              onBlur={() => setActiveIndex(null)}
+              style={{ cursor: 'pointer' }}
             >
-              <rect x={centerX - step / 2} y={padTop} width={step} height={plotH} fill={isSelected ? 'rgba(47, 93, 98, 0.06)' : 'transparent'} />
+              <rect x={centerX - step / 2} y={padTop} width={step} height={plotH} fill={isSelected ? adminPalette.chartHoverTint : 'transparent'} />
               {orderH > 0 && (
-                <rect x={x} y={padTop + plotH - orderH} width={barW} height={Math.max(2, orderH)} rx={3} fill="#cde0e2" />
+                <rect x={x} y={padTop + plotH - orderH} width={barW} height={Math.max(2, orderH)} rx={3} fill={adminPalette.chartSecondary} />
               )}
               {deliveredH > 0 && (
                 <rect x={x} y={padTop + plotH - deliveredH} width={barW} height={Math.max(2, deliveredH)} rx={3} fill={adminPalette.primary} />
@@ -110,7 +124,7 @@ export function RevenueChart({ days }: Props) {
               )}
             </g>;
           })}
-        </svg>
+        </Box>
       </Box>
     )}
   </Stack>;

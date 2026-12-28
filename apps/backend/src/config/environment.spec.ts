@@ -57,4 +57,28 @@ describe('startup environment', () => {
     expect(() => readEnvironment({ ...valid, APP_ORIGIN: 'http://localhost:5173/other' })).toThrow('APP_ORIGIN');
     expect(() => readEnvironment({ ...valid, PORT: '3.5' })).toThrow('PORT');
   });
+  it('supports Cloudinary upload storage in production without requiring UPLOADS_DIR', () => {
+    const production = {
+      ...valid,
+      NODE_ENV: 'production',
+      APP_ORIGIN: 'https://adecy.vercel.app',
+      MAIL_MODE: 'resend',
+      RESEND_API_KEY: 're_test_key',
+      MAIL_FROM: 'shop@shop.example',
+      TRUST_PROXY: '2',
+      UPLOAD_STORAGE: 'cloudinary',
+      CLOUDINARY_CLOUD_NAME: 'adecy_cloud',
+      CLOUDINARY_API_KEY: '1234567890',
+      CLOUDINARY_API_SECRET: 'super_secret_value',
+      CLOUDINARY_FOLDER: 'adecy/products',
+    };
+    expect(readEnvironment(production)).toMatchObject({
+      uploadStorage: 'cloudinary',
+      cloudinaryCloudName: 'adecy_cloud',
+      cloudinaryFolder: 'adecy/products',
+    });
+    expect(() => readEnvironment({ ...production, CLOUDINARY_API_SECRET: '' })).toThrow('CLOUDINARY_API_SECRET');
+    expect(() => readEnvironment({ ...production, UPLOAD_STORAGE: 's3' })).toThrow('UPLOAD_STORAGE');
+    expect(() => readEnvironment({ ...production, CLOUDINARY_FOLDER: 'a'.repeat(40) })).toThrow('CLOUDINARY_FOLDER');
+  });
 });

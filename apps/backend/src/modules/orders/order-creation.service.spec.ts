@@ -99,7 +99,12 @@ function harness(options: {
     idempotencyRecord: { findUnique: vi.fn(async () => null) },
   };
   const ops = { reserve } as unknown as InventoryOperationsService;
-  const notifications = { enqueueOrderCreated: vi.fn(async () => undefined), dispatchOrderCreated: vi.fn(async () => undefined) };
+  const notifications = {
+    enqueueOrderCreated: vi.fn(async () => undefined),
+    dispatchOrderCreated: vi.fn(async () => undefined),
+    enqueueCustomerEvent: vi.fn(async () => undefined),
+    dispatchCustomerEvent: vi.fn(async () => undefined),
+  };
   const service = new OrderCreationService(db as unknown as PrismaService, settings as unknown as SettingsService, ops,
     notifications as unknown as OrderNotificationsService);
   return { service, tx, reserve, settings, isolation, commands: createdOrders };

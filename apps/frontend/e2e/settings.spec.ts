@@ -142,7 +142,7 @@ test('two admin tabs: one save wins, the other conflicts and ends with the fresh
   // Loading the fresh configuration discards the draft only after an explicit confirmation.
   await winner.getByRole('button', { name: 'Tải cấu hình mới' }).click();
   await expect(winner.getByRole('dialog', { name: 'Tải cấu hình mới?' })).toBeVisible();
-  await winner.getByRole('button', { name: 'Xoá và tải cấu hình mới' }).click();
+  await winner.getByRole('button', { name: 'Xóa và tải cấu hình mới' }).click();
   await expect(winner.getByLabel('Phí giao hàng')).toHaveValue('60000');
   await expect(winner.getByLabel('Hạn chuyển khoản')).toHaveValue(String(current.bankDeadlineMinutes));
   await expect(winner.getByRole('alert')).toHaveCount(0);
@@ -152,8 +152,8 @@ test('backend enforces settings access independently of the frontend redirect', 
   await page.goto('/admin/settings');
   await expect(page).toHaveURL(/\/login$/);
   expect((await page.request.get('/api/v1/admin/settings')).status()).toBe(401);
-  const publicView: { shippingFeeVnd: number; bankDeadlineMinutes: number } = await (await page.request.get('/api/v1/shop-settings/public')).json();
-  expect(Object.keys(publicView).sort()).toEqual(['bankDeadlineMinutes', 'shippingFeeVnd']);
+  const publicView: { shippingFeeVnd: number; bankDeadlineMinutes: number; bankTransferAvailable: boolean } = await (await page.request.get('/api/v1/shop-settings/public')).json();
+  expect(Object.keys(publicView).sort()).toEqual(['bankDeadlineMinutes', 'bankTransferAvailable', 'shippingFeeVnd']);
   expect(publicView.shippingFeeVnd).toBe(current.shippingFeeVnd);
   await login(page, customerEmail);
   await expect(page).toHaveURL(/\/account$/);

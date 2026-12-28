@@ -64,15 +64,14 @@ test('admin publishes actual product/image/stock; public filters/detail/mobile a
   await page.getByRole('button', { name: /^Xem \/ sửa mã SKU/ }).click();
   await page.getByLabel('SKU Đen - M', { exact: true }).fill(`BROWSER-${randomUUID()}`);
   await page.getByRole('button', { name: 'Lưu sản phẩm', exact: true }).click();
-  await expect(page).toHaveURL(/\/admin\/products$/);
+  await expect(page).toHaveURL(/\/admin\/products\/[0-9a-f-]+$/);
   await expect(page.getByRole('alert')).toContainText('Đã tạo sản phẩm nháp');
   const product = await db.product.findUniqueOrThrow({ where: { slug } });
-  await page.goto(`/admin/products/${product.id}`);
-  await expect(page.getByRole('heading', { name: 'Sửa sản phẩm' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sửa sản phẩm nháp' })).toBeVisible();
   const image = await sharp({ create: { width: 300, height: 400, channels: 3, background: '#b5a78f' } }).png().toBuffer();
   await page.getByLabel('Tải ảnh sản phẩm').setInputFiles({ name: 'cotton.png', mimeType: 'image/png', buffer: image });
   await page.getByRole('button', { name: 'Lưu thứ tự ảnh', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('Đã lưu ảnh');
+  await expect(page.getByRole('alert').filter({ hasText: 'Đã lưu ảnh' })).toBeVisible();
   const variant = await db.variant.findFirstOrThrow({ where: { product: { slug } } });
   await page.goto(`/admin/inventory?variantId=${variant.id}`);
   await page.getByRole('button', { name: `Điều chỉnh ${variant.sku}`, exact: true }).click();

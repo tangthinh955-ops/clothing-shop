@@ -26,6 +26,14 @@ export interface AdminSettingsView {
 export interface PublicSettingsView {
   shippingFeeVnd: number;
   bankDeadlineMinutes: number;
+  bankTransferAvailable: boolean;
+}
+
+export interface BankConfig {
+  bankName: string;
+  bankBin: string;
+  bankAccountNumber: string;
+  bankAccountName: string;
 }
 
 // Normalized configuration exactly as it should be stored and hashed.
@@ -64,22 +72,51 @@ export class SettingsService {
     return this.viewOf(row);
   }
 
-  // Explicit allowlist: public callers learn the fee and the bank deadline only. Database errors
-  // propagate to the shared error handling instead of being masked as configuration.
+  // Explicit allowlist: public callers learn the fee, the bank deadline and whether bank transfer is ready.
+  // Database errors propagate to the shared error handling instead of being masked as configuration.
   async publicView(): Promise<PublicSettingsView> {
     const row = await this.db.shopSettings.findUnique({ where: { id: 'default' } });
-    return { shippingFeeVnd: row?.shippingFeeVnd ?? DEFAULTS.shippingFeeVnd,
-      bankDeadlineMinutes: row?.bankDeadlineMinutes ?? DEFAULTS.bankDeadlineMinutes };
+    return {
+      shippingFeeVnd: row?.shippingFeeVnd ?? DEFAULTS.shippingFeeVnd,
+      bankDeadlineMinutes: row?.bankDeadlineMinutes ?? DEFAULTS.bankDeadlineMinutes,
+      bankTransferAvailable: Boolean(
+        row?.bankName && row.bankBin && row.bankAccountNumber && row.bankAccountName,
+      ),
+    };
   }
 
   /**
    * Consistent read for coordinating services inside their own transaction (M4.2.2 quote): the same
    * safe defaults as the standalone views, the stored version for snapshots, and never a write.
    */
-  async currentInTx(tx: Prisma.TransactionClient): Promise<{ shippingFeeVnd: number; bankDeadlineMinutes: number; version: number }> {
+  async currentInTx(tx: Prisma.TransactionClient): Promise<{
+    shippingFeeVnd: number;
+    bankDeadlineMinutes: number;
+    bankTransferAvailable: boolean;
+    version: number;
+  }> {
     const row = await tx.shopSettings.findUnique({ where: { id: 'default' } });
-    return { shippingFeeVnd: row?.shippingFeeVnd ?? DEFAULTS.shippingFeeVnd,
-      bankDeadlineMinutes: row?.bankDeadlineMinutes ?? DEFAULTS.bankDeadlineMinutes, version: row?.version ?? 0 };
+    return {
+      shippingFeeVnd: row?.shippingFeeVnd ?? DEFAULTS.shippingFeeVnd,
+      bankDeadlineMinutes: row?.bankDeadlineMinutes ?? DEFAULTS.bankDeadlineMinutes,
+      bankTransferAvailable: Boolean(
+        row?.bankName && row.bankBin && row.bankAccountNumber && row.bankAccountName,
+      ),
+      version: row?.version ?? 0,
+    };
+  }
+
+  async bankConfigInTx(tx: Prisma.TransactionClient): Promise<BankConfig | null> {
+    const row = await tx.shopSettings.findUnique({ where: { id: 'default' } });
+    if (!row?.bankName || !row.bankBin || !row.bankAccountNumber || !row.bankAccountName) {
+      return null;
+    }
+    return {
+      bankName: row.bankName,
+      bankBin: row.bankBin,
+      bankAccountNumber: row.bankAccountNumber,
+      bankAccountName: row.bankAccountName,
+    };
   }
 
   /**

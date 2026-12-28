@@ -211,6 +211,7 @@ export function ProductEditForm({ product, categories, onSubmit, disabled = fals
   return (
     <Box
       component="form"
+      noValidate
       aria-label={product.status === 'DRAFT' ? 'Sửa sản phẩm nháp' : 'Sửa sản phẩm'}
       aria-busy={locked}
       onSubmit={(event) => { void submit(event); }}
@@ -229,13 +230,12 @@ export function ProductEditForm({ product, categories, onSubmit, disabled = fals
         <TextField
           id={`${id}-price`}
           label="Giá bán (VND)"
-          type="number"
           value={price}
           disabled={locked}
           onChange={(event) => setPrice(event.target.value)}
           error={Boolean(priceError)}
           helperText={priceError || 'Áp dụng chung cho mọi màu và size của sản phẩm.'}
-          slotProps={{ htmlInput: { required: true, min: 1, max: 100000000, step: 1, inputMode: 'numeric' } }}
+          slotProps={{ htmlInput: { required: true, inputMode: 'numeric' } }}
         />
         {hasMixedLegacyPrices && (
           <Alert severity="info">

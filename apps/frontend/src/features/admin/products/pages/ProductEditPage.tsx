@@ -1,10 +1,13 @@
 import { Alert, Box, Button, Paper, Stack, Typography } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { useLocation, useNavigate, useParams } from 'react-router';
 import { ApiError } from '../../../../shared/api/client';
 import { categoriesApi } from '../../categories/api/categories.api';
 import { inventoryKey } from '../../inventory/api/inventory.api';
+import { AdminErrorState } from '../../shared/components/AdminErrorState';
+import { AdminLoadingState } from '../../shared/components/AdminLoadingState';
+import { AdminPageHeader } from '../../shared/components/AdminPageHeader';
 import { productsApi, productsKey, type Product, type ProductImagesInput, type ProductUpdateInput } from '../api/products.api';
 import { ProductEditForm } from '../components/ProductEditForm';
 import { ProductImagesManager } from '../components/ProductImagesManager';
@@ -32,6 +35,14 @@ export function ProductEditPage() {
   const [imagesDirty, setImagesDirty] = useState(false);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const location = useLocation();
+  const rawCreatedName =
+    location.state && typeof location.state === 'object' && 'createdName' in location.state
+      ? (location.state as { createdName?: unknown }).createdName
+      : undefined;
+  const createdName = typeof rawCreatedName === 'string' ? rawCreatedName : '';
+  const [dismissedCreatedKey, setDismissedCreatedKey] = useState<string | null>(null);
+  const showCreatedBanner = Boolean(createdName) && dismissedCreatedKey !== location.key;
 
   if (detail.data && snapshot === null && !detail.isFetching && !detail.isError) setSnapshot(detail.data);
 
@@ -92,29 +103,47 @@ export function ProductEditPage() {
 
   const categoryActive = snapshot ? categories.data?.find((category) => category.id === snapshot.categoryId)?.active : undefined;
 
-  return <Box sx={{ minWidth: 0 }}>
+  return <Stack spacing={3} sx={{ minWidth: 0 }}>
     <title>{pageTitle('Sửa sản phẩm | Quản trị')}</title>
-    <Button component={Link} to="/admin/products" sx={{ mb: 2 }}>Về danh sách sản phẩm</Button>
-    <Typography component="h1" variant="h3" sx={{ mb: 3 }}>{snapshot ? headings[snapshot.status] : 'Sửa sản phẩm'}</Typography>
-    {(detail.isPending || (snapshot === null && detail.isFetching)) && <Typography role="status">Đang tải sản phẩm…</Typography>}
-    {detail.isError && <Stack spacing={2} sx={{ mb: 3, alignItems: 'flex-start' }}>
-      <Alert severity="error" sx={{ width: '100%' }}>
-        {detail.error instanceof ApiError ? detail.error.message : 'Chưa tải được sản phẩm. Vui lòng thử lại.'}
+    <AdminPageHeader
+      backTo="/admin/products"
+      backLabel="Về danh sách sản phẩm"
+      title={snapshot ? headings[snapshot.status] : 'Sửa sản phẩm'}
+    />
+    {showCreatedBanner && (
+      <Alert
+        severity="success"
+        onClose={() => setDismissedCreatedKey(location.key)}
+        sx={{ overflowWrap: 'anywhere' }}
+      >
+        Đã tạo sản phẩm nháp “{createdName}”. Bạn có thể tải ảnh và xuất bản ngay tại đây.
       </Alert>
-      <Button variant="outlined" disabled={detail.isFetching} onClick={() => { void detail.refetch(); }}>Tải lại sản phẩm</Button>
-    </Stack>}
+    )}
+    {(detail.isPending || (snapshot === null && detail.isFetching)) && (
+      <AdminLoadingState label="Đang tải sản phẩm…" variant="detail" />
+    )}
+    {detail.isError && (
+      <AdminErrorState
+        message={detail.error instanceof ApiError ? detail.error.message : 'Chưa tải được sản phẩm. Vui lòng thử lại.'}
+        retryLabel="Tải lại sản phẩm"
+        onRetry={() => { void detail.refetch(); }}
+        retrying={detail.isFetching}
+      />
+    )}
     {snapshot && <Stack spacing={2.5}>
       {snapshot.status === 'PUBLISHED' && <Alert severity="warning">
         Khách đang xem sản phẩm này: thay đổi hiển thị ngay khi lưu. Đổi đường dẫn sẽ làm link cũ đã chia sẻ (ví dụ trên Instagram) không mở được nữa.
       </Alert>}
       {snapshot.status === 'HIDDEN' && <Alert severity="info">Sản phẩm đang ẩn: khách chưa thấy thay đổi cho tới khi xuất bản lại.</Alert>}
-      {categories.isError && <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
-        <Alert severity="error" sx={{ width: '100%' }}>
-          {categories.error instanceof ApiError ? categories.error.message : 'Chưa tải được danh mục. Vui lòng thử lại.'}
-        </Alert>
-        <Button variant="outlined" disabled={categories.isFetching} onClick={() => { void categories.refetch(); }}>Tải lại danh mục</Button>
-      </Stack>}
-      {categories.isPending && <Typography role="status">Đang tải danh mục…</Typography>}
+      {categories.isError && (
+        <AdminErrorState
+          message={categories.error instanceof ApiError ? categories.error.message : 'Chưa tải được danh mục. Vui lòng thử lại.'}
+          retryLabel="Tải lại danh mục"
+          onRetry={() => { void categories.refetch(); }}
+          retrying={categories.isFetching}
+        />
+      )}
+      {categories.isPending && <AdminLoadingState label="Đang tải danh mục…" variant="detail" />}
       <Stack spacing={1}>
         <Button variant="outlined" sx={{ alignSelf: 'flex-start' }} disabled={operation !== null || detail.isFetching}
           onClick={() => { void reloadLatest(); }}>Tải dữ liệu mới</Button>
@@ -138,5 +167,5 @@ export function ProductEditPage() {
         </Stack>
       </Box>
     </Stack>}
-  </Box>;
+  </Stack>;
 }

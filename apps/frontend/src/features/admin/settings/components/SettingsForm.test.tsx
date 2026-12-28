@@ -191,8 +191,36 @@ describe('settings form', () => {
     await fill({ 'Phí giao hàng': '51000' });
     await screen.findByRole('alert');
     await userEvent.click(screen.getByRole('button', { name: 'Tải cấu hình mới' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Xoá và tải cấu hình mới' }));
+    const confirmButton = screen.getByRole('button', { name: 'Xóa và tải cấu hình mới' });
+    expect(confirmButton).toHaveClass('MuiButton-colorError');
+    await userEvent.click(confirmButton);
     expect(discardReload).toHaveBeenCalledTimes(1);
+  });
+
+  it('auto-fills bankName and bankBin from the VietQR bank dropdown while keeping both editable', async () => {
+    const save = renderForm();
+    expect(
+      screen.getByText(
+        'Cấu hình tài khoản nhận chuyển khoản để sẵn sàng khi bật phương thức VietQR (hiện tại trang đặt hàng mới mở thanh toán COD).',
+      ),
+    ).toBeVisible();
+    await userEvent.click(screen.getByLabelText('Chọn nhanh ngân hàng'));
+    await userEvent.click(await screen.findByRole('option', { name: 'Vietcombank (970436)' }));
+    expect(screen.getByLabelText('Tên ngân hàng')).toHaveValue('Vietcombank');
+    expect(screen.getByLabelText('Mã BIN')).toHaveValue('970436');
+
+    await userEvent.clear(screen.getByLabelText('Tên ngân hàng'));
+    await userEvent.type(screen.getByLabelText('Tên ngân hàng'), 'VCB Custom');
+    await userEvent.click(screen.getByRole('button', { name: 'Lưu cài đặt' }));
+    expect(save.save.mock.calls[0]![0]).toMatchObject({ bankName: 'VCB Custom', bankBin: '970436' });
+  });
+
+  it('allows dismissing the success alert after saving', async () => {
+    renderForm();
+    await userEvent.click(screen.getByRole('button', { name: 'Lưu cài đặt' }));
+    expect(await screen.findByText('Đã lưu cài đặt. Cấu hình mới áp dụng cho các đơn mới.')).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByText('Đã lưu cài đặt. Cấu hình mới áp dụng cho các đơn mới.')).not.toBeInTheDocument();
   });
 
   it('a definitive 4xx keeps the form editable and the next save uses a fresh command', async () => {

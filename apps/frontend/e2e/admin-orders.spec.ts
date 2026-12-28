@@ -157,18 +157,18 @@ test('a guest order reaches the admin list, which filters and searches it', asyn
     await expect(row).not.toContainText('Nguyễn Huệ');
 
     // The status tab filter lives on the URL and survives a reload; an order in another state is filtered out.
-    await admin.getByRole('tab', { name: 'Đã hủy', exact: true }).click();
+    await admin.getByRole('tab', { name: /^Đã hủy/ }).click();
     await expect(admin).toHaveURL(/status=CANCELLED/);
     await expect(admin.getByText('Không có đơn phù hợp bộ lọc.')).toBeVisible();
     await admin.reload();
-    await expect(admin.getByRole('tab', { name: 'Đã hủy', exact: true })).toHaveAttribute('aria-selected', 'true');
-    await admin.getByRole('tab', { name: 'Chờ xác nhận', exact: true }).click();
+    await expect(admin.getByRole('tab', { name: /^Đã hủy/ })).toHaveAttribute('aria-selected', 'true');
+    await admin.getByRole('tab', { name: /^Chờ xác nhận/ }).click();
     await expect(admin).toHaveURL(/status=PENDING/);
     await expect(row).toBeVisible();
     await admin.reload();
-    await expect(admin.getByRole('tab', { name: 'Chờ xác nhận', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(admin.getByRole('tab', { name: /^Chờ xác nhận/ })).toHaveAttribute('aria-selected', 'true');
     await expect(row).toBeVisible();
-    await admin.getByRole('button', { name: 'Xóa lọc' }).click();
+    await admin.getByRole('button', { name: 'Xóa bộ lọc' }).click();
     await expect(row).toBeVisible();
 
     await admin.getByLabel('Tìm theo mã đơn, SĐT hoặc tên').fill(`+84 ${PHONE.slice(1)}`);

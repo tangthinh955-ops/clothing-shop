@@ -1,5 +1,12 @@
 import { ApiError, request } from '../../../shared/api/client';
 import { VARIANT_ID_PATTERN } from '../../cart/cart-store';
+import {
+  parsePaymentSummary,
+  parseVietQr,
+  type PaymentMethod,
+  type PaymentSummaryView,
+  type VietQrView,
+} from '../../orders/api/orders.api';
 import type { QuoteItem } from './checkout.api';
 
 // Wire shape of POST /api/v1/orders — m4-contract §5 Create. The body is untrusted until
@@ -10,7 +17,7 @@ export interface CreateOrderBody {
   contact: { name: string; phone: string; email?: string | undefined };
   address: { province: string; district?: string | undefined; ward: string; addressLine: string };
   note?: string | undefined;
-  method: 'COD';
+  method: PaymentMethod;
 }
 
 export interface OrderLine {
@@ -27,12 +34,14 @@ export interface OrderLine {
 export interface OrderConfirmation {
   code: string;
   status: 'PENDING';
-  method: 'COD';
+  method: PaymentMethod;
   currency: 'VND';
   items: OrderLine[];
   subtotal: number;
   shippingFee: number;
   total: number;
+  paymentSummary?: PaymentSummaryView;
+  vietQr?: VietQrView | null;
 }
 
 export interface CreateOrderResult {
@@ -85,7 +94,7 @@ export function parseOrderConfirmation(value: unknown, command?: CreateOrderBody
       quantity: item['quantity'], lineTotalVnd: item['lineTotalVnd'] });
   }
   if (typeof view['code'] !== 'string' || view['code'].length === 0
-    || view['status'] !== 'PENDING' || view['method'] !== 'COD' || view['currency'] !== 'VND'
+    || view['status'] !== 'PENDING' || (view['method'] !== 'COD' && view['method'] !== 'BANK_TRANSFER') || view['currency'] !== 'VND'
     || !integer(view['subtotal']) || (view['subtotal'] as number) !== subtotal || (view['subtotal'] as number) > MAX_TOTAL_VND
     || !integer(view['shippingFee']) || (view['shippingFee'] as number) < 0 || (view['shippingFee'] as number) > MAX_FEE_VND
     || !integer(view['total']) || (view['total'] as number) !== (view['subtotal'] as number) + (view['shippingFee'] as number)
@@ -103,9 +112,14 @@ export function parseOrderConfirmation(value: unknown, command?: CreateOrderBody
   }
   const token = row['lookupToken'];
   if (token !== undefined && typeof token !== 'string') throw malformed();
+  const paymentSummary = parsePaymentSummary(view['paymentSummary'], malformed);
+  const vietQr = parseVietQr(view['vietQr'], malformed);
   return {
-    order: { code: view['code'], status: 'PENDING', method: 'COD', currency: 'VND', items,
-      subtotal: view['subtotal'], shippingFee: view['shippingFee'], total: view['total'] },
+    order: { code: view['code'], status: 'PENDING', method: view['method'] as PaymentMethod, currency: 'VND', items,
+      subtotal: view['subtotal'], shippingFee: view['shippingFee'], total: view['total'],
+      ...(paymentSummary !== undefined ? { paymentSummary } : {}),
+      ...(vietQr !== undefined ? { vietQr } : {}),
+    },
     lookupToken: token as string | undefined,
     replay: row['replay'] === true,
   };
