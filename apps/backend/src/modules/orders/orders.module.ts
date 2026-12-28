@@ -1,7 +1,11 @@
 import { Module } from '@nestjs/common';
 import { InventoryModule } from '../inventory/inventory.module.js';
 import { MailModule } from '../mail/mail.module.js';
+import { AdminPaymentsController } from '../payments/admin-payments.controller.js';
+import { PaymentExpiryService } from '../payments/payment-expiry.service.js';
+import { PaymentsModule } from '../payments/payments.module.js';
 import { SettingsModule } from '../settings/settings.module.js';
+import { AdminInstagramOrderService } from './admin-instagram-order.service.js';
 import { AdminOrderNotesService } from './admin-order-notes.service.js';
 import { AdminOrderTransitionsService } from './admin-order-transitions.service.js';
 import { AdminOrdersController } from './admin-orders.controller.js';
@@ -20,9 +24,9 @@ import { OrdersController } from './orders.controller.js';
 import { OrderCreationService } from './order-creation.service.js';
 
 @Module({
-  imports: [SettingsModule, InventoryModule, MailModule],
-  providers: [CheckoutService, OrderCreationService, OrderNotificationsService, OrderNotificationWorker, OrderTransitionRunner, OrderCancellationService, OrderCancellationRequestsService, OrderAccessService, OrderLookupService, OrderAccessGuard, AdminOrdersService, AdminOrderNotesService, AdminOrderTransitionsService],
-  controllers: [CheckoutController, OrdersController, AdminOrdersController],
-  exports: [CheckoutService, OrderCreationService],
+  imports: [SettingsModule, InventoryModule, MailModule, PaymentsModule],
+  providers: [CheckoutService, OrderCreationService, OrderNotificationsService, OrderNotificationWorker, OrderTransitionRunner, OrderCancellationService, OrderCancellationRequestsService, OrderAccessService, OrderLookupService, OrderAccessGuard, AdminOrdersService, AdminInstagramOrderService, AdminOrderNotesService, AdminOrderTransitionsService, PaymentExpiryService],
+  controllers: [CheckoutController, OrdersController, AdminOrdersController, AdminPaymentsController],
+  exports: [CheckoutService, OrderCreationService, PaymentExpiryService],
 })
 export class OrdersModule {}

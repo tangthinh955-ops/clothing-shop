@@ -35,7 +35,19 @@ type Answer = (url: string, options?: client.RequestOptions) => Promise<unknown>
 function renderPage(answer: Answer, user: User | null = admin) {
   vi.spyOn(catalogApi, 'categories').mockResolvedValue([]);
   vi.spyOn(authApi, 'me').mockResolvedValue(user);
-  const request = vi.spyOn(client, 'request').mockImplementation((url: string, options?: client.RequestOptions) => answer(url, options));
+  const request = vi.spyOn(client, 'request').mockImplementation((url: string, options?: client.RequestOptions) => {
+    if (url.endsWith('/payments') && (!options?.method || options.method === 'GET')) {
+      return Promise.resolve({
+        summary: {
+          paymentStatus: 'UNPAID', totalVnd: 730000, allocatedVnd: 0, receivedVnd: 0,
+          remainingVnd: 730000, refundObligationVnd: 0, refundedVnd: 0, openRefundObligationVnd: 0, hasExceptions: false,
+        },
+        payments: [],
+        obligations: [],
+      });
+    }
+    return answer(url, options);
+  });
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <MemoryRouter initialEntries={[`/admin/orders/${ORDER_ID}`]}><App /></MemoryRouter>
   </QueryClientProvider>);
@@ -80,7 +92,7 @@ describe('admin order detail', () => {
     expect(actions.queryByRole('button', { name: 'Xác nhận đơn' })).not.toBeInTheDocument();
   });
 
-  it.each(['DELIVERED', 'CANCELLED', 'DELIVERY_FAILED', 'RETURNED_TO_SHOP'] as const)('omits the action panel for terminal %s status', async (status) => {
+  it.each(['DELIVERED', 'CANCELLED', 'RETURNED_TO_SHOP'] as const)('omits the action panel for terminal %s status', async (status) => {
     renderPage(() => Promise.resolve({ ...order, status }));
     await screen.findByRole('heading', { name: order.code, level: 1 });
     expect(screen.queryByRole('region', { name: 'Xử lý đơn hàng' })).not.toBeInTheDocument();
@@ -99,6 +111,43 @@ describe('admin order detail', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Không tìm thấy đơn hàng.');
     expect(screen.queryByRole('button', { name: 'Tải lại đơn hàng' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Về danh sách đơn' })).toBeVisible();
+  });
+
+  it('copies order code and shipping info, and triggers print packing slip', async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => undefined);
+
+    renderPage(() => Promise.resolve(order));
+    await screen.findByRole('heading', { name: 'ABCD2345EFGH', level: 1 });
+
+    await user.click(screen.getByRole('button', { name: 'Sao chép mã đơn' }));
+    expect(writeText).toHaveBeenCalledWith('ABCD2345EFGH');
+    expect(await screen.findByRole('button', { name: 'Đã sao chép' })).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Sao chép thông tin giao hàng' }));
+    expect(writeText).toHaveBeenLastCalledWith(
+      'Nguyễn Thử\n0901234567\n12 Nguyễn Huệ, Phường Bến Nghé, Quận 1, TP. Hồ Chí Minh\nMã đơn: ABCD2345EFGH',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'In phiếu đóng gói' }));
+    expect(printSpy).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+  });
+
+  it('renders item thumbnail when thumbnailUrl is present and omits it otherwise', async () => {
+    renderPage(() => Promise.resolve({
+      ...order,
+      items: [
+        { ...order.items[0]!, thumbnailUrl: 'https://cdn.example.test/hoodie.jpg' },
+        { variantId: 'v2', productName: 'Quần jean', sku: 'QJ-L', size: 'L', color: 'Xanh', unitPriceVnd: 400000, quantity: 1, lineTotalVnd: 400000 },
+      ],
+    }));
+    const items = within(await screen.findByRole('region', { name: 'Sản phẩm' }));
+    const img = items.getByRole('img', { name: 'Áo hoodie' });
+    expect(img).toHaveAttribute('src', 'https://cdn.example.test/hoodie.jpg');
+    expect(items.queryByRole('img', { name: 'Quần jean' })).not.toBeInTheDocument();
   });
 
   it('explains a failed load and retries on request', async () => {
@@ -189,6 +238,7 @@ describe('internal notes', () => {
     await Promise.all([user.click(save), user.click(save)]);
     expect(noteCalls(request)).toHaveLength(1);
     expect(save).toBeDisabled();
+    expect(screen.getByLabelText('Thêm ghi chú')).toBeDisabled();
     finish(note);
     await waitFor(() => expect(screen.getByLabelText('Thêm ghi chú')).toHaveValue(''));
   });
@@ -963,5 +1013,170 @@ describe('cancelling an order', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Để sau' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Hủy đơn' })).not.toBeInTheDocument());
     expect(request.mock.calls.filter(([url]) => url === `/admin/orders/${ORDER_ID}`)).toHaveLength(2);
+  });
+});
+
+describe('recording delivery failure (M4.9.1)', () => {
+  const REASON = 'Khách không nghe máy 3 lần';
+  const shipped = { ...order, status: 'SHIPPED', version: 3, trackingNumber: 'GHN-123' };
+  const failed = { ...shipped, status: 'DELIVERY_FAILED', version: 4, history: [...order.history,
+    { id: 'h3', fromStatus: 'SHIPPED', toStatus: 'DELIVERY_FAILED', actorName: 'Admin Thử', reason: REASON, version: 4, createdAt: '2026-11-02T05:00:00.000Z' }] };
+  const transition = { id: ORDER_ID, code: order.code, status: 'DELIVERY_FAILED', version: 4 };
+
+  const failCalls = (request: ReturnType<typeof renderPage>) =>
+    request.mock.calls.filter(([url]) => String(url).endsWith('/delivery-failure'));
+
+  it('shows both Giao thành công and Giao thất bại for SHIPPED orders and submits delivery-failure with version, reason, and key', async () => {
+    const user = userEvent.setup();
+    let current: unknown = shipped;
+    const request = renderPage((_url, options) => {
+      if (options?.method !== 'POST') return Promise.resolve(current);
+      current = failed;
+      return Promise.resolve(transition);
+    });
+
+    const actions = within(await screen.findByRole('region', { name: 'Xử lý đơn hàng' }));
+    expect(actions.getByRole('button', { name: 'Giao thành công' })).toBeVisible();
+    await user.click(actions.getByRole('button', { name: 'Giao thất bại' }));
+
+    const dialog = await screen.findByRole('dialog', { name: `Ghi đơn ${order.code} giao thất bại?` });
+    expect(within(dialog).getByText(/chưa cộng lại tồn kho/)).toBeVisible();
+    await user.type(within(dialog).getByLabelText(/Lý do giao thất bại/), '  ab  ');
+    await user.click(within(dialog).getByRole('button', { name: 'Giao thất bại' }));
+    expect(await within(dialog).findByText('Nhập lý do từ 3 đến 500 ký tự.')).toBeVisible();
+    expect(failCalls(request)).toHaveLength(0);
+
+    await user.clear(within(dialog).getByLabelText(/Lý do giao thất bại/));
+    await user.type(within(dialog).getByLabelText(/Lý do giao thất bại/), `  ${REASON}  `);
+    await user.click(within(dialog).getByRole('button', { name: 'Giao thất bại' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const [call] = failCalls(request);
+    expect(call?.[0]).toBe(`/admin/orders/${ORDER_ID}/delivery-failure`);
+    expect(call?.[1]).toMatchObject({ method: 'POST', body: { expectedVersion: 3, reason: REASON } });
+    expect(call?.[1]?.idempotencyKey).toEqual(expect.any(String));
+    expect(await screen.findByRole('button', { name: 'Nhận hàng hoàn về shop' })).toBeVisible();
+  });
+});
+
+describe('receiving returned goods (M4.9.2)', () => {
+  const REASON = '1 áo nguyên vẹn, 1 áo rách bao bì';
+  const failed = { ...order, status: 'DELIVERY_FAILED', version: 4, trackingNumber: 'GHN-123' };
+  const returned = { ...failed, status: 'RETURNED_TO_SHOP', version: 5, history: [...order.history,
+    { id: 'h4', fromStatus: 'DELIVERY_FAILED', toStatus: 'RETURNED_TO_SHOP', actorName: 'Admin Thử', reason: REASON, version: 5, createdAt: '2026-11-03T05:00:00.000Z' }] };
+  const transition = { id: ORDER_ID, code: order.code, status: 'RETURNED_TO_SHOP', version: 5 };
+
+  const returnCalls = (request: ReturnType<typeof renderPage>) =>
+    request.mock.calls.filter(([url]) => String(url).endsWith('/return-receipt'));
+
+  async function openDialog(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole('button', { name: 'Nhận hàng hoàn về shop' }));
+    return screen.findByRole('dialog', { name: `Nhận hàng hoàn đơn ${order.code}` });
+  }
+
+  it('validates quantities and reason, clamps restockable when received decreases, and submits partial restock', async () => {
+    const user = userEvent.setup();
+    let current: unknown = failed;
+    const request = renderPage((_url, options) => {
+      if (options?.method !== 'POST') return Promise.resolve(current);
+      current = returned;
+      return Promise.resolve(transition);
+    });
+
+    const dialog = await openDialog(user);
+    const receivedInput = within(dialog).getByLabelText('Thực nhận (AO-M-DEN)');
+    const restockableInput = within(dialog).getByLabelText('Bán lại được (AO-M-DEN)');
+
+    // Decreasing received from 2 to 1 automatically clamps restockable down to 1.
+    await user.clear(receivedInput);
+    await user.type(receivedInput, '1');
+    expect(restockableInput).toHaveValue('1');
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Tổng thực nhận: 1/2 · Sẽ cộng lại vào tồn kho: 1 sản phẩm');
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Phần thiếu hoặc hư hỏng (1) sẽ không được cộng vào tồn kho.');
+
+    // Invalid restockable > received and short reason are rejected client-side.
+    await user.clear(receivedInput);
+    await user.type(receivedInput, '2');
+    await user.clear(restockableInput);
+    await user.type(restockableInput, '3');
+    await user.type(within(dialog).getByLabelText(/Lý do \/ ghi chú kiểm hàng/), 'ab');
+    await user.click(within(dialog).getByRole('button', { name: 'Xác nhận nhận hoàn' }));
+    expect(await within(dialog).findByText('Nhập số nguyên từ 0 đến 2.')).toBeVisible();
+    expect(await within(dialog).findByText('Nhập lý do từ 3 đến 500 ký tự.')).toBeVisible();
+    expect(returnCalls(request)).toHaveLength(0);
+
+    await user.clear(restockableInput);
+    await user.type(restockableInput, '1');
+    await user.clear(within(dialog).getByLabelText(/Lý do \/ ghi chú kiểm hàng/));
+    await user.type(within(dialog).getByLabelText(/Lý do \/ ghi chú kiểm hàng/), `  ${REASON}  `);
+    await user.click(within(dialog).getByRole('button', { name: 'Xác nhận nhận hoàn' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const [call] = returnCalls(request);
+    expect(call?.[0]).toBe(`/admin/orders/${ORDER_ID}/return-receipt`);
+    expect(call?.[1]).toMatchObject({
+      method: 'POST',
+      body: {
+        expectedVersion: 4,
+        reason: REASON,
+        items: [{ variantId: 'v1', receivedQuantity: 2, restockableQuantity: 1 }],
+      },
+    });
+    expect(call?.[1]?.idempotencyKey).toEqual(expect.any(String));
+    expect(screen.queryByRole('region', { name: 'Xử lý đơn hàng' })).not.toBeInTheDocument();
+  });
+
+  it('locks inputs on network error and resends with identical key and body', async () => {
+    const user = userEvent.setup();
+    let attempts = 0;
+    let current: unknown = failed;
+    const request = renderPage((_url, options) => {
+      if (options?.method !== 'POST') return Promise.resolve(current);
+      attempts += 1;
+      if (attempts === 1) return Promise.reject(new client.ApiError('NETWORK_ERROR', 'Không thể kết nối.', 0));
+      current = returned;
+      return Promise.resolve(transition);
+    });
+
+    const dialog = await openDialog(user);
+    const receivedInput = within(dialog).getByLabelText('Thực nhận (AO-M-DEN)');
+    const restockableInput = within(dialog).getByLabelText('Bán lại được (AO-M-DEN)');
+    const reasonInput = within(dialog).getByLabelText(/Lý do \/ ghi chú kiểm hàng/);
+    await user.clear(restockableInput);
+    await user.type(restockableInput, '1');
+    await user.type(reasonInput, REASON);
+    await user.click(within(dialog).getByRole('button', { name: 'Xác nhận nhận hoàn' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Không thể kết nối.');
+    expect(receivedInput).toBeDisabled();
+    expect(restockableInput).toBeDisabled();
+    expect(reasonInput).toBeDisabled();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Gửi lại' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const [first, second] = returnCalls(request);
+    expect(second?.[1]?.idempotencyKey).toBe(first?.[1]?.idempotencyKey);
+    expect(second?.[1]?.body).toEqual(first?.[1]?.body);
+  });
+
+  it('shows conflict error and reloads order on 409', async () => {
+    const user = userEvent.setup();
+    let reads = 0;
+    const request = renderPage((_url, options) => {
+      if (options?.method === 'POST') return Promise.reject(new client.ApiError('CONFLICT', 'Đơn đã thay đổi. Hãy tải lại đơn rồi thử lại.', 409));
+      reads += 1;
+      return Promise.resolve(reads === 1 ? failed : returned);
+    });
+
+    const dialog = await openDialog(user);
+    await user.type(within(dialog).getByLabelText(/Lý do \/ ghi chú kiểm hàng/), REASON);
+    await user.click(within(dialog).getByRole('button', { name: 'Xác nhận nhận hoàn' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Đơn đã thay đổi.');
+    expect(within(dialog).queryByRole('button', { name: 'Gửi lại' })).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Đóng và tải lại' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.queryByRole('region', { name: 'Xử lý đơn hàng' })).not.toBeInTheDocument();
+    expect(returnCalls(request)).toHaveLength(1);
   });
 });

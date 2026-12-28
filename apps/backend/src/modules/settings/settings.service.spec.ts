@@ -29,9 +29,9 @@ describe('SettingsService read-only views', () => {
       bankBin: '970422', bankAccountNumber: '0123456789', bankAccountName: 'CONG TY THU', version: 2 });
   });
 
-  it('public view allowlists only the fee and the bank deadline', async () => {
+  it('public view allowlists only the fee, bank deadline and bankTransferAvailable', async () => {
     const { service } = serviceWith(async () => savedRow);
-    await expect(service.publicView()).resolves.toEqual({ shippingFeeVnd: 25000, bankDeadlineMinutes: 90 });
+    await expect(service.publicView()).resolves.toEqual({ shippingFeeVnd: 25000, bankDeadlineMinutes: 90, bankTransferAvailable: true });
   });
 
   it('propagates database errors instead of serving defaults', async () => {
@@ -44,12 +44,12 @@ describe('SettingsService read-only views', () => {
     const missingTx = { shopSettings: { findUnique: vi.fn(async () => null) } };
     const service = new SettingsService({ shopSettings: missingTx.shopSettings } as unknown as PrismaService);
     await expect(service.currentInTx(missingTx as never)).resolves.toEqual(
-      { shippingFeeVnd: 30000, bankDeadlineMinutes: 120, version: 0 });
+      { shippingFeeVnd: 30000, bankDeadlineMinutes: 120, bankTransferAvailable: false, version: 0 });
     expect(missingTx.shopSettings.findUnique).toHaveBeenCalledWith({ where: { id: 'default' } });
     const savedTx = { shopSettings: { findUnique: vi.fn(async () => savedRow) } };
     const service2 = new SettingsService({ shopSettings: savedTx.shopSettings } as unknown as PrismaService);
     await expect(service2.currentInTx(savedTx as never)).resolves.toEqual(
-      { shippingFeeVnd: 25000, bankDeadlineMinutes: 90, version: 2 });
+      { shippingFeeVnd: 25000, bankDeadlineMinutes: 90, bankTransferAvailable: true, version: 2 });
   });
 });
 

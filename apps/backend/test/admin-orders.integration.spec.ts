@@ -184,8 +184,45 @@ describe('GET /admin/orders (M4.5.1)', () => {
     ['an unknown status', { status: 'PAID' }],
     ['page zero', { page: '0' }],
     ['a search term over 80 characters', { q: 'x'.repeat(81) }],
+    ['an invalid calendar date', { from: '2026-02-31' }],
+    ['a reversed date range', { from: '2026-10-05', to: '2026-10-01' }],
   ])('rejects %s', async (_label, query) => {
     await list(admin, query).expect(400);
+  });
+
+  it('returns statusCounts and filters by VN date range and hasCancelRequest', async () => {
+    const allRes = await list(admin, { q: '0901000' }).expect(200);
+    const body = allRes.body as ListBody & { statusCounts: Record<string, number> };
+    expect(body.statusCounts).toBeDefined();
+    expect(body.statusCounts['all']).toBeGreaterThanOrEqual(6);
+    expect(body.statusCounts['PENDING']).toBeGreaterThanOrEqual(1);
+    expect(body.statusCounts['CONFIRMED']).toBeGreaterThanOrEqual(1);
+    expect(body.statusCounts['CANCELLED']).toBeGreaterThanOrEqual(1);
+    expect(typeof body.statusCounts['pendingCancelRequests']).toBe('number');
+
+    const dateRes = await list(admin, { q: '0901000', from: '2026-10-02', to: '2026-10-02' }).expect(200);
+    expect(codes(dateRes)).toEqual(['BBBB3333BBBB']);
+
+    // Cancel request filter: attach a pending cancellation request to a PACKING order and verify filter.
+    const packingOrder = await db.order.create({
+      data: {
+        code: 'CANC9999CANC', status: 'PACKING', source: 'WEB', userId: null, recipientName: 'Khách Hủy Lọc', phone: '0901999999',
+        email: null, province: 'Hà Nội', district: '', ward: 'Phường A', addressLine: '1 Phố B', note: null,
+        method: 'COD', currency: 'VND', subtotalVnd: 200000, shippingFeeVnd: 30000, totalVnd: 230000,
+        settingsVersion: 0, version: 0,
+        items: { create: [{ variantId, productName: 'Áo danh sách đơn', sku, size: 'M', color: 'Đen', unitPriceVnd: 200000, quantity: 1, lineTotalVnd: 200000 }] },
+        history: { create: [{ fromStatus: null, toStatus: 'PACKING', actorType: 'GUEST', actorId: null, version: 0 }] },
+        cancellationRequests: { create: [{ reason: 'Thử lọc yêu cầu hủy', status: 'PENDING' }] },
+      },
+    });
+    try {
+      const cancelRes = await list(admin, { hasCancelRequest: 'true' }).expect(200);
+      expect(codes(cancelRes)).toContain('CANC9999CANC');
+      const cancelBody = cancelRes.body as ListBody & { statusCounts: Record<string, number> };
+      expect(cancelBody.statusCounts['pendingCancelRequests']).toBeGreaterThanOrEqual(1);
+    } finally {
+      await db.order.delete({ where: { id: packingOrder.id } });
+    }
   });
 });
 
@@ -206,7 +243,7 @@ describe('GET /admin/orders/:id (M4.5.2)', () => {
       customerNote: 'Gọi trước khi giao', subtotalVnd: 400000, shippingFeeVnd: 30000, totalVnd: 430000,
       trackingNumber: null, deliveredAt: null, cancelledAt: null, cancelReason: null,
       items: [{ variantId, productName: 'Tên lúc đặt', sku: 'SKU-LUC-DAT', size: 'M', color: 'Đen', unitPriceVnd: 200000,
-        quantity: 2, lineTotalVnd: 400000 }],
+        quantity: 2, lineTotalVnd: 400000, thumbnailUrl: null }],
       history: [
         { fromStatus: null, toStatus: 'PENDING', actorName: 'Khách đặt hàng', reason: null, version: 0 },
         { fromStatus: 'PENDING', toStatus: 'CONFIRMED', actorName: 'Admin đơn thử', reason: 'Đã gọi khách', version: 1 },
@@ -223,6 +260,21 @@ describe('GET /admin/orders/:id (M4.5.2)', () => {
     expect((response.body as { items: Array<{ unitPriceVnd: number; productName: string }> }).items[0])
       .toMatchObject({ unitPriceVnd: 200000, productName: 'Tên lúc đặt' });
     await db.variant.update({ where: { id: variantId }, data: { price: 200000 } });
+  });
+
+  it('includes cover thumbnailUrl on order detail items when the product has images', async () => {
+    const adminUser = await db.user.findFirstOrThrow({ where: { role: 'ADMIN' }, select: { id: true } });
+    const variantRow = await db.variant.findUniqueOrThrow({ where: { id: variantId }, select: { productId: true } });
+    const asset = await db.uploadAsset.create({ data: { ownerId: adminUser.id, storageKey: `thumb-${randomUUID().slice(0, 8)}`, width: 100, height: 100 } });
+    await db.productImage.create({ data: { productId: variantRow.productId, assetId: asset.id, position: 0 } });
+    try {
+      const response = await admin.get(`/api/v1/admin/orders/${detailId}`).expect(200);
+      expect((response.body as { items: Array<{ thumbnailUrl: string | null }> }).items[0]?.thumbnailUrl)
+        .toBe(`/api/v1/admin/uploads/images/${asset.id}`);
+    } finally {
+      await db.productImage.deleteMany({ where: { assetId: asset.id } });
+      await db.uploadAsset.deleteMany({ where: { id: asset.id } });
+    }
   });
 });
 

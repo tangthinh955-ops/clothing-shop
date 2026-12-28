@@ -7,16 +7,17 @@ export type InventoryActor = { type: 'ADMIN'; id: string } | { type: 'GUEST' } |
 export interface StockLine { variantId: string; quantity: number }
 export interface StockEffect { variantId: string; onHand: number; reserved: number; available: number; version: number }
 
-type Operation = 'reserve' | 'release' | 'ship';
+type Operation = 'reserve' | 'release' | 'ship' | 'restock';
 
 const sources: Record<Operation, InventoryEffectSource> = {
-  reserve: 'ORDER_RESERVE', release: 'ORDER_RELEASE', ship: 'ORDER_SHIP',
+  reserve: 'ORDER_RESERVE', release: 'ORDER_RELEASE', ship: 'ORDER_SHIP', restock: 'ADMIN_ADJUSTMENT',
 };
 
 const shortfalls: Record<Operation, string> = {
   reserve: 'Không đủ hàng khả dụng để giữ cho giỏ này.',
   release: 'Không có lượng đang giữ tương ứng để giải phóng.',
   ship: 'Không đủ lượng đang giữ để bàn giao.',
+  restock: 'Tồn kho vượt mức tối đa 1.000.000.',
 };
 
 /**
@@ -39,6 +40,10 @@ export class InventoryOperationsService {
 
   ship(tx: Prisma.TransactionClient, effectKey: string, lines: StockLine[], actor: InventoryActor, reason: string) {
     return this.apply(tx, 'ship', effectKey, lines, actor, reason);
+  }
+
+  restock(tx: Prisma.TransactionClient, effectKey: string, lines: StockLine[], actor: InventoryActor, reason: string) {
+    return this.apply(tx, 'restock', effectKey, lines, actor, reason);
   }
 
   private validate(effectKey: string, lines: StockLine[], actor: InventoryActor, reason: string) {
@@ -97,18 +102,24 @@ export class InventoryOperationsService {
           UPDATE "inventory" SET "reserved" = "reserved" - ${line.quantity}, "version" = "version" + 1
           WHERE "variantId" = ${line.variantId}::uuid AND "reserved" >= ${line.quantity}
           RETURNING "onHand", "reserved", "version"`;
-      } else {
+      } else if (operation === 'ship') {
         updated = await tx.$queryRaw<Array<{ onHand: number; reserved: number; version: number }>>`
           UPDATE "inventory" SET "onHand" = "onHand" - ${line.quantity}, "reserved" = "reserved" - ${line.quantity}, "version" = "version" + 1
           WHERE "variantId" = ${line.variantId}::uuid AND "reserved" >= ${line.quantity} AND "onHand" >= ${line.quantity}
           RETURNING "onHand", "reserved", "version"`;
+      } else {
+        updated = await tx.$queryRaw<Array<{ onHand: number; reserved: number; version: number }>>`
+          UPDATE "inventory" SET "onHand" = "onHand" + ${line.quantity}, "version" = "version" + 1
+          WHERE "variantId" = ${line.variantId}::uuid AND "onHand" + ${line.quantity} <= 1000000
+          RETURNING "onHand", "reserved", "version"`;
       }
       const after = updated[0];
       if (!after) conflict(shortfalls[operation]);
-      const before = operation === 'ship' ? after.onHand + line.quantity : after.onHand;
+      const before = operation === 'ship' ? after.onHand + line.quantity : operation === 'restock' ? after.onHand - line.quantity : after.onHand;
+      const delta = operation === 'ship' ? -line.quantity : operation === 'restock' ? line.quantity : 0;
       await tx.inventoryMovement.create({ data: { variantId: line.variantId, actorId: prepared.actorId, actorType: actor.type,
         source: sources[operation], effectKey: rowKeys[index]!, key: rowKeys[index]!, requestHash,
-        delta: operation === 'ship' ? -line.quantity : 0, reason: prepared.reason, before, after: after.onHand,
+        delta, reason: prepared.reason, before, after: after.onHand,
         reserved: after.reserved, version: after.version } });
       effects.push({ variantId: line.variantId, onHand: after.onHand, reserved: after.reserved,
         available: after.onHand - after.reserved, version: after.version });

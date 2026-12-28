@@ -142,7 +142,7 @@ test('two admin tabs: one save wins, the other conflicts and ends with the fresh
   // Loading the fresh configuration discards the draft only after an explicit confirmation.
   await winner.getByRole('button', { name: 'Tải cấu hình mới' }).click();
   await expect(winner.getByRole('dialog', { name: 'Tải cấu hình mới?' })).toBeVisible();
-  await winner.getByRole('button', { name: 'Xoá và tải cấu hình mới' }).click();
+  await winner.getByRole('button', { name: 'Xóa và tải cấu hình mới' }).click();
   await expect(winner.getByLabel('Phí giao hàng')).toHaveValue('60000');
   await expect(winner.getByLabel('Hạn chuyển khoản')).toHaveValue(String(current.bankDeadlineMinutes));
   await expect(winner.getByRole('alert')).toHaveCount(0);

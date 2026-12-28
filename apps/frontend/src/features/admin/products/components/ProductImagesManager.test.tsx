@@ -152,4 +152,23 @@ describe('upload and attach product images', () => {
     expect(screen.getByLabelText('Tải ảnh sản phẩm')).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Lưu thứ tự ảnh' })).toBeDisabled();
   });
+
+  it('uploads multiple selected files sequentially, keeps partial successes on error, and enforces max 8 limit', async () => {
+    const upload = vi.spyOn(uploadsApi, 'image')
+      .mockResolvedValueOnce({ id: 'asset-m1', width: 300, height: 400, url: '/api/v1/admin/uploads/images/asset-m1' })
+      .mockRejectedValueOnce(new ApiError('NETWORK_ERROR', 'Mất kết nối ở ảnh 2.', 0));
+    renderManager({ images: Array.from({ length: 6 }, (_v, i) => ({ id: `existing-${i}`, url: `/existing-${i}` })) });
+
+    const input = screen.getByLabelText('Tải ảnh sản phẩm');
+    // 6 existing + 3 selected > 8 max -> rejected before any upload call
+    await userEvent.upload(input, [png('1.png'), png('2.png'), png('3.png')]);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Chỉ có thể tải thêm tối đa 2 ảnh');
+    expect(upload).not.toHaveBeenCalled();
+
+    // 2 selected fits within remaining 2 slots; first succeeds and stays, second fails and reports error
+    await userEvent.upload(input, [png('1.png'), png('2.png')]);
+    expect(upload).toHaveBeenCalledTimes(2);
+    expect(await screen.findByRole('img', { name: 'Ảnh 7 của Áo cotton (chưa lưu)' })).toBeVisible();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Mất kết nối ở ảnh 2.');
+  });
 });

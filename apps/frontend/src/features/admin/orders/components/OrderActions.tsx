@@ -3,6 +3,7 @@ import type { OrderStatus } from '../../../orders/api/orders.api';
 import { adminOrdersApi, type AdminOrderDetail } from '../api/admin-orders.api';
 import { deliveryTimeProblem, fromVietnamInput, toVietnamInput } from '../deliveryTime';
 import { OrderInputAction } from '../../../orders/components/OrderInputAction';
+import { OrderReturnReceiptDialog } from './OrderReturnReceiptDialog';
 import { OrderStepAction } from './OrderStepAction';
 
 // Display only: the backend decides every transition again under the order lock.
@@ -17,10 +18,13 @@ interface OrderActionsProps {
 }
 
 export function OrderActions({ order, onChanged }: OrderActionsProps) {
-  const canConfirm = order.status === 'PENDING' && order.method === 'COD';
+  const canConfirm = order.status === 'PENDING'
+    && (order.method === 'COD' || order.paymentSummary?.paymentStatus === 'PAID');
   const canPack = order.status === 'CONFIRMED';
   const canShip = order.status === 'PACKING';
   const canDeliver = order.status === 'SHIPPED';
+  const canFailDelivery = order.status === 'SHIPPED';
+  const canReceiveReturn = order.status === 'DELIVERY_FAILED';
   const canCancel = CANCELLABLE.includes(order.status);
   const customerWaiting = order.cancellationRequests.some((request) => request.status === 'PENDING');
   // Only a packing order with the exact waiting request can be refused (M4.5.8): the dialog carries
@@ -28,7 +32,7 @@ export function OrderActions({ order, onChanged }: OrderActionsProps) {
   const waitingRequest = customerWaiting && canShip
     ? order.cancellationRequests.find((request) => request.status === 'PENDING')
     : undefined;
-  if (!canConfirm && !canPack && !canShip && !canDeliver && !canCancel) return null;
+  if (!canConfirm && !canPack && !canShip && !canDeliver && !canFailDelivery && !canReceiveReturn && !canCancel) return null;
 
   return <Stack direction="row" useFlexGap sx={{ gap: 1, flexWrap: 'wrap' }}>
     {canConfirm && <OrderStepAction label="Xác nhận đơn" title={`Xác nhận đơn ${order.code}?`} submitLabel="Xác nhận"
@@ -51,6 +55,11 @@ export function OrderActions({ order, onChanged }: OrderActionsProps) {
       initialValue={() => toVietnamInput(new Date())}
       validate={(value) => deliveryTimeProblem(value, order.history.findLast((entry) => entry.toStatus === 'SHIPPED')?.createdAt)}
       perform={(value, key) => adminOrdersApi.deliver(order.id, order.version, fromVietnamInput(value).toISOString(), key)} onChanged={onChanged} />}
+    {canFailDelivery && <OrderInputAction label="Giao thất bại" title={`Ghi đơn ${order.code} giao thất bại?`} fieldLabel="Lý do giao thất bại" maxLength={MAX_REASON_LENGTH} multiline danger
+      description="Đơn chuyển sang “Giao thất bại” và chưa cộng lại tồn kho. Chỉ cộng kho sau khi shop thực nhận và kiểm hàng hoàn về."
+      validate={(value) => (value.length < MIN_REASON_LENGTH ? `Nhập lý do từ ${MIN_REASON_LENGTH} đến ${MAX_REASON_LENGTH} ký tự.` : '')}
+      perform={(value, key) => adminOrdersApi.failDelivery(order.id, order.version, value, key)} onChanged={onChanged} />}
+    {canReceiveReturn && <OrderReturnReceiptDialog order={order} onChanged={onChanged} />}
     {canCancel && <OrderInputAction label="Hủy đơn" title={`Hủy đơn ${order.code}?`} fieldLabel="Lý do hủy" maxLength={MAX_REASON_LENGTH} multiline danger
       description="Hàng đang giữ được trả lại để bán tiếp. Đơn đã hủy không mở lại được. Khách sẽ thấy lý do này; nội dung chỉ dành cho shop hãy ghi vào ghi chú nội bộ."
       validate={(value) => (value.length < MIN_REASON_LENGTH ? `Nhập lý do từ ${MIN_REASON_LENGTH} đến ${MAX_REASON_LENGTH} ký tự.` : '')}

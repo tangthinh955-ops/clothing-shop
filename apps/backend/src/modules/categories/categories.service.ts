@@ -15,8 +15,19 @@ export class CategoriesService {
     });
   }
 
-  listAdmin() {
-    return this.db.category.findMany({ orderBy: [{ name: 'asc' }, { id: 'asc' }] });
+  async listAdmin() {
+    const rows = await this.db.category.findMany({
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      include: { _count: { select: { products: true } } },
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      slug: row.slug,
+      active: row.active,
+      version: row.version,
+      productCount: row._count.products,
+    }));
   }
 
   async create(dto: CategoryDto) {

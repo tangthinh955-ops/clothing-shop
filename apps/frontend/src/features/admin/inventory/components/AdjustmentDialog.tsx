@@ -1,7 +1,7 @@
-import { Alert, Box, Button, Dialog, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError } from '../../../../shared/api/client';
-import { adminPalette } from '../../../../theme/adminTheme';
+import { adminPalette, adminRadius } from '../../../../theme/adminTheme';
 import type { AdjustmentInput, AdjustmentResult, InventoryItem } from '../api/inventory.api';
 
 interface Props {
@@ -180,8 +180,8 @@ export function AdjustmentDialog({ stock, onSave, onReload, onClose }: Props) {
 
   return <Dialog open onClose={close} fullWidth maxWidth="sm" aria-labelledby="adjust-inventory-title">
     <DialogTitle id="adjust-inventory-title" sx={{ overflowWrap: 'anywhere' }}>Điều chỉnh {snapshot.sku}</DialogTitle>
-    <DialogContent>
-      <Box component="form" noValidate onSubmit={submit}>
+    <Box component="form" noValidate onSubmit={submit}>
+      <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
           <Box sx={{ bgcolor: adminPalette.surfaceMuted, border: `1px solid ${adminPalette.border}`, borderRadius: '10px', p: 1.75 }}>
             <Typography sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{snapshot.productName}</Typography>
@@ -235,7 +235,7 @@ export function AdjustmentDialog({ stock, onSave, onReload, onClose }: Props) {
           </Stack>
 
           {diffBanner && <Box role="status" sx={{
-            px: 1.5, py: 1.25, borderRadius: 1.5,
+            px: 1.5, py: 1.25, borderRadius: adminRadius.sm,
             border: `1px solid ${diffBanner.borderColor}`, bgcolor: diffBanner.bgcolor, color: diffBanner.color,
           }}>
             <Typography variant="body2" sx={{ fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>{diffBanner.text}</Typography>
@@ -249,7 +249,7 @@ export function AdjustmentDialog({ stock, onSave, onReload, onClose }: Props) {
                 return <Button key={preset} type="button" size="small" variant="outlined" aria-pressed={selected} disabled={locked}
                   onClick={() => updateReason(preset)}
                   sx={{
-                    minHeight: 30, px: 1.25, py: 0.25, fontSize: '0.8125rem', fontWeight: selected ? 600 : 500,
+                    minHeight: { xs: 44, sm: 32 }, px: 1.25, py: 0.25, fontSize: '0.8125rem', fontWeight: selected ? 600 : 500,
                     bgcolor: selected ? adminPalette.primarySoft : adminPalette.surface,
                     borderColor: selected ? adminPalette.primary : adminPalette.borderStrong,
                     color: selected ? adminPalette.primary : adminPalette.ink,
@@ -275,20 +275,19 @@ export function AdjustmentDialog({ stock, onSave, onReload, onClose }: Props) {
             <Alert severity="success">Đã lưu điều chỉnh tồn kho.</Alert>
             <Typography role="status">Khả dụng: {outcome.result.available}</Typography>
           </Stack>}
-
-          <Stack direction="row" useFlexGap sx={{ gap: 1.5, flexWrap: 'wrap' }}>
-            {outcome.kind === 'saved' && <Button ref={postSubmitActionRef} variant="contained" onClick={onClose}>Đóng</Button>}
-            {outcome.kind === 'editing' && <>
-              <Button type="submit" variant="contained" disabled={pending}>Lưu điều chỉnh</Button>
-              <Button type="button" variant="text" disabled={pending} onClick={close}>Hủy</Button>
-            </>}
-            {(unconfirmed || outcome.kind === 'conflict') && <>
-              {unconfirmed && <Button ref={postSubmitActionRef} variant="contained" disabled={pending} onClick={resend}>Gửi lại</Button>}
-              <Button ref={outcome.kind === 'conflict' ? postSubmitActionRef : undefined} variant="outlined" disabled={pending} onClick={onReload}>Đóng và tải lại tồn</Button>
-            </>}
-          </Stack>
         </Stack>
-      </Box>
-    </DialogContent>
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2.5, pt: 1, gap: 1, flexWrap: 'wrap' }}>
+        {outcome.kind === 'saved' && <Button ref={postSubmitActionRef} variant="contained" onClick={onClose}>Đóng</Button>}
+        {outcome.kind === 'editing' && <>
+          <Button type="button" variant="text" disabled={pending} onClick={close}>Hủy</Button>
+          <Button type="submit" variant="contained" disabled={pending}>Lưu điều chỉnh</Button>
+        </>}
+        {(unconfirmed || outcome.kind === 'conflict') && <>
+          <Button ref={outcome.kind === 'conflict' ? postSubmitActionRef : undefined} variant="outlined" disabled={pending} onClick={onReload}>Đóng và tải lại tồn</Button>
+          {unconfirmed && <Button ref={postSubmitActionRef} variant="contained" disabled={pending} onClick={resend}>Gửi lại</Button>}
+        </>}
+      </DialogActions>
+    </Box>
   </Dialog>;
 }

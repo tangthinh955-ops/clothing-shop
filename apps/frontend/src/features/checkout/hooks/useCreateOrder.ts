@@ -27,7 +27,7 @@ export function buildOrderBody(quote: CheckoutQuote): CreateOrderBody {
     contact: { name: '', phone: '', email: '' },
     address: { province: '', ward: '', addressLine: '' },
     note: '',
-    method: 'COD',
+    method: quote.method,
   };
 }
 

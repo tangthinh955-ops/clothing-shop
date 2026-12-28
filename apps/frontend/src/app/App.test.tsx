@@ -52,6 +52,14 @@ describe('protected routes', () => {
     expect(screen.queryByRole('button', { name: /giỏ hàng/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument();
   });
+
+  it('shows the admin not-found page with a link back to /admin for unknown admin paths', async () => {
+    vi.spyOn(authApi, 'me').mockResolvedValue({ ...customer, role: 'ADMIN' });
+    renderApp('/admin/khong-ton-tai');
+    expect(await screen.findByRole('heading', { name: 'Không tìm thấy trang quản trị', level: 1 })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Về tổng quan' })).toHaveAttribute('href', '/admin');
+    expect(screen.queryByRole('link', { name: 'Về bộ sưu tập' })).not.toBeInTheDocument();
+  });
 });
 
 describe('login and registration with an existing session', () => {

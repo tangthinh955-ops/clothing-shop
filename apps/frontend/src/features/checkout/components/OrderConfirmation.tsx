@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Alert, Box, Button, Link, Paper, Stack, TextField, Typography } from '@mui/material';
 import { Link as RouterLink, useNavigate } from 'react-router';
 import { formatMoney } from '../../catalog/catalogFormat';
+import { VietQrCard } from '../../orders/components/VietQrCard';
 import type { CreateOrderResult } from '../api/orders.api';
 
 interface Props {
@@ -35,8 +36,14 @@ export function OrderConfirmation({ result, cartCleared, onContinue }: Props) {
   const accessLink = result.lookupToken
     ? `${window.location.origin}/orders/${result.order.code}#t=${result.lookupToken}`
     : null;
+  const isBankTransfer = result.order.method === 'BANK_TRANSFER';
   return <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-    <Alert severity="success">Đã tạo đơn hàng COD. Nhân viên sẽ gọi xác nhận trước khi giao.</Alert>
+    <Alert severity="success">
+      {isBankTransfer
+        ? 'Đã tạo đơn hàng. Vui lòng chuyển khoản theo mã VietQR bên dưới để shop xác nhận đơn.'
+        : 'Đã tạo đơn hàng COD. Nhân viên sẽ gọi xác nhận trước khi giao.'}
+    </Alert>
+    {result.order.vietQr && <VietQrCard vietQr={result.order.vietQr} />}
     <Paper square elevation={0} sx={{ p: { xs: 2.5, sm: 4 } }}>
       <Typography component="h2" variant="h5" sx={{ mb: 1 }}>Mã đơn của bạn</Typography>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} useFlexGap
@@ -50,7 +57,12 @@ export function OrderConfirmation({ result, cartCleared, onContinue }: Props) {
         Không sao chép được tự động. Hãy ghi lại mã đơn ở trên.
       </Typography>}
       <Typography sx={{ mb: 2 }}>
-        Trạng thái: <strong>Chờ xác nhận</strong> · Thanh toán khi nhận hàng (COD) — <strong>chưa thu tiền</strong>.
+        Trạng thái: <strong>Chờ xác nhận</strong> ·{' '}
+        {isBankTransfer ? (
+          <>Chuyển khoản ngân hàng (VietQR) — <strong>chờ thanh toán</strong>.</>
+        ) : (
+          <>Thanh toán khi nhận hàng (COD) — <strong>chưa thu tiền</strong>.</>
+        )}
       </Typography>
       {accessLink && <>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} useFlexGap sx={{ mb: 2, flexWrap: 'wrap' }}>

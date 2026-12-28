@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as client from '../../../shared/api/client';
+import { checkoutApi } from '../api/checkout.api';
 import { CartProvider, useCart } from '../../cart/CartProvider';
 import { CART_STORAGE_KEY } from '../../cart/cart-store';
 import { OrderSubmissionProvider } from '../OrderSubmissionProvider';
@@ -104,7 +105,14 @@ async function fillWard(name: string) {
   return combobox;
 }
 
-beforeEach(() => { window.localStorage.clear(); });
+beforeEach(() => {
+  window.localStorage.clear();
+  vi.spyOn(checkoutApi, 'publicSettings').mockResolvedValue({
+    shippingFeeVnd: 30000,
+    bankDeadlineMinutes: 120,
+    bankTransferAvailable: false,
+  });
+});
 afterEach(() => vi.restoreAllMocks());
 
 describe('checkout quote page', () => {
@@ -623,5 +631,62 @@ expect(button).toBeEnabled(); // the filled draft and the accepted quote unlock 
     await userEvent.click(screen.getByRole('button', { name: 'Đặt hàng COD' }));
     expect(screen.getByText('Chọn phường/xã/đặc khu từ danh sách.')).toBeVisible();
     expect(request.mock.calls.filter(([path, options]) => path === '/orders' && options?.method === 'POST')).toHaveLength(0);
+  });
+
+  it('allows selecting BANK_TRANSFER when available, re-quotes, and renders VietQrCard on confirmation', async () => {
+    vi.spyOn(checkoutApi, 'publicSettings').mockResolvedValue({
+      shippingFeeVnd: 30000,
+      bankDeadlineMinutes: 120,
+      bankTransferAvailable: true,
+    });
+    const request = vi.spyOn(client, 'request')
+      .mockResolvedValueOnce(quoteResponse({ quoteId: 'quote-cod', method: 'COD' }))
+      .mockResolvedValueOnce(quoteResponse({ quoteId: 'quote-bank', method: 'BANK_TRANSFER' }))
+      .mockResolvedValueOnce({
+        order: {
+          code: 'BANK12345678',
+          status: 'PENDING',
+          method: 'BANK_TRANSFER',
+          currency: 'VND',
+          items: quoteResponse().items,
+          subtotal: 700000,
+          shippingFee: 30000,
+          total: 730000,
+          vietQr: {
+            payload: '000201...',
+            svgDataUrl: 'data:image/svg+xml;utf8,<svg></svg>',
+            bankName: 'Vietcombank',
+            bankBin: '970436',
+            bankAccountNumber: '0123456789',
+            bankAccountName: 'SHOP ADECY',
+            amountVnd: 730000,
+            content: 'ADECY BANK12345678',
+            deadlineAt: '2026-12-20T12:00:00.000Z',
+          },
+        },
+        lookupToken: 'token123456789012345678901234567',
+      });
+
+    renderPage();
+    expect(await screen.findByText('Chuyển khoản ngân hàng (VietQR)')).toBeVisible();
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Chuyển khoản ngân hàng (VietQR)' }));
+    await waitFor(() => {
+      expect(request).toHaveBeenCalledWith('/checkout/quote', expect.objectContaining({
+        method: 'POST',
+        body: expect.objectContaining({ method: 'BANK_TRANSFER' }),
+      }));
+    });
+
+    await userEvent.type(screen.getByLabelText('Họ tên'), 'Nguyễn Văn A');
+    await userEvent.type(screen.getByLabelText('Số điện thoại'), '0901234567');
+    await fillProvince('Hà Nội');
+    await fillWard('Phường Hoàn Kiếm');
+    await userEvent.type(screen.getByLabelText('Địa chỉ cụ thể'), '12 Hàng Trống');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Đặt hàng & lấy mã VietQR' }));
+    expect(await screen.findByAltText('Mã VietQR chuyển khoản')).toBeVisible();
+    expect(screen.getByText('0123456789')).toBeVisible();
+    expect(screen.getByText('ADECY BANK12345678')).toBeVisible();
   });
 });

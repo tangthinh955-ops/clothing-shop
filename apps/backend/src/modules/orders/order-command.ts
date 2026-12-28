@@ -35,7 +35,7 @@ export interface OrderCommand {
   contact: { name: string; phone: string; email: string | null };
   address: { province: string; district: string; ward: string; addressLine: string };
   note: string | null;
-  method: 'COD';
+  method: 'COD' | 'BANK_TRANSFER';
 }
 
 /**
@@ -63,7 +63,7 @@ export function canonicalizeOrderCommand(dto: {
     address: { province: dto.address.province.trim(), district: (dto.address.district ?? '').trim(),
       ward: dto.address.ward.trim(), addressLine: dto.address.addressLine.trim() },
     note: dto.note && dto.note.trim().length > 0 ? dto.note.trim() : null,
-    method: 'COD',
+    method: dto.method === 'BANK_TRANSFER' ? 'BANK_TRANSFER' : 'COD',
   };
 }
 

@@ -62,7 +62,7 @@ describe('edit a draft product', () => {
     expect(screen.getByLabelText('Đường dẫn sản phẩm')).toHaveValue('ao-cotton');
     expect(screen.getByLabelText('Danh mục')).toHaveValue(category.id);
     expect(screen.getByLabelText('Mô tả')).toHaveValue('Cotton mềm');
-    expect(screen.getByLabelText('Giá bán (VND)')).toHaveValue(250000);
+    expect(screen.getByLabelText('Giá bán (VND)')).toHaveValue('250000');
     expect(screen.getByLabelText('Màu 1')).toHaveValue('đen');
     expect(
       within(screen.getByRole('group', { name: 'Chọn size cho màu 1' })).getByRole('button', { name: 'M' }),

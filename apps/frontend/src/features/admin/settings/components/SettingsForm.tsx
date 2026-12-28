@@ -1,6 +1,6 @@
 import {
   Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle,
-  Paper, Stack, TextField, Typography,
+  MenuItem, Paper, Stack, TextField, Typography,
 } from '@mui/material';
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { ApiError } from '../../../../shared/api/client';
@@ -47,6 +47,25 @@ const isUnconfirmed = (error: ApiError): boolean =>
   error.code === 'INVALID_RESPONSE' || error.code === 'SERVICE_UNAVAILABLE';
 
 const BANK_FIELDS = ['bankName', 'bankBin', 'bankAccountNumber', 'bankAccountName'] as const;
+const OTHER_BANK_VALUE = '__other__';
+
+const VIETQR_BANKS = [
+  { bin: '970436', name: 'Vietcombank' },
+  { bin: '970407', name: 'Techcombank' },
+  { bin: '970422', name: 'MB Bank' },
+  { bin: '970418', name: 'BIDV' },
+  { bin: '970415', name: 'VietinBank' },
+  { bin: '970416', name: 'ACB' },
+  { bin: '970432', name: 'VPBank' },
+  { bin: '970423', name: 'TPBank' },
+  { bin: '970403', name: 'Sacombank' },
+  { bin: '970405', name: 'Agribank' },
+  { bin: '970441', name: 'VIB' },
+  { bin: '970437', name: 'HDBank' },
+  { bin: '970426', name: 'MSB' },
+  { bin: '970448', name: 'OCB' },
+  { bin: '970443', name: 'SHB' },
+] as const;
 
 export function SettingsForm({ snapshot, onSave, onDiscardReload, disabled = false }: Props) {
   const [baseline, setBaseline] = useState(snapshot);
@@ -141,6 +160,10 @@ export function SettingsForm({ snapshot, onSave, onDiscardReload, disabled = fal
 
   const busyNow = pending || disabled;
   const locked = busyNow || outcome.kind === 'unconfirmed' || outcome.kind === 'conflict';
+  const matchedBank = VIETQR_BANKS.find(
+    (bank) => bank.bin === draft.bankBin.trim() && bank.name === draft.bankName.trim(),
+  );
+  const selectedBankBin = matchedBank ? matchedBank.bin : OTHER_BANK_VALUE;
 
   return <Box component="form" noValidate onSubmit={submit}>
     <Stack spacing={2.5}>
@@ -165,6 +188,30 @@ export function SettingsForm({ snapshot, onSave, onDiscardReload, disabled = fal
             Điền đầy đủ cả 4 trường ngân hàng để bật thanh toán VietQR, hoặc để trống toàn bộ nếu không dùng chuyển khoản.
           </Typography>
         </Stack>
+        <Alert severity="info" role="note" sx={{ mb: 2 }}>
+          Cấu hình tài khoản nhận chuyển khoản để sẵn sàng khi bật phương thức VietQR (hiện tại trang đặt hàng mới mở thanh toán COD).
+        </Alert>
+        <TextField
+          select
+          label="Chọn nhanh ngân hàng"
+          name="bankPreset"
+          value={selectedBankBin}
+          disabled={locked}
+          onChange={(event) => {
+            const preset = VIETQR_BANKS.find((bank) => bank.bin === event.target.value);
+            if (!preset) return;
+            setDraft((current) => ({ ...current, bankBin: preset.bin, bankName: preset.name }));
+          }}
+          helperText="Chọn ngân hàng phổ biến để tự điền Tên ngân hàng và Mã BIN, hoặc tự nhập bên dưới."
+          sx={{ mb: 2 }}
+        >
+          {VIETQR_BANKS.map((bank) => (
+            <MenuItem key={bank.bin} value={bank.bin}>
+              {bank.name} ({bank.bin})
+            </MenuItem>
+          ))}
+          <MenuItem value={OTHER_BANK_VALUE}>Ngân hàng khác (tự nhập)</MenuItem>
+        </TextField>
         <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'minmax(0, 1fr) minmax(0, 1fr)' } }}>
           <TextField label="Tên ngân hàng" name="bankName" value={draft.bankName} disabled={locked}
             onChange={patch('bankName')} error={Boolean(fieldErrors.bankName)}
@@ -187,7 +234,7 @@ export function SettingsForm({ snapshot, onSave, onDiscardReload, disabled = fal
 
       <Paper elevation={0} sx={{ p: { xs: 2.5, sm: 3 }, minWidth: 0 }}>
         <Stack spacing={2}>
-          <Typography variant="body2" color="text.secondary">
+          <Typography variant="body2" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
             Cấu hình mới áp dụng cho các đơn mới; báo giá và đơn hàng đã tạo giữ nguyên theo cấu hình tại thời điểm tạo (phiên bản {baseline.version}).
           </Typography>
           {pending && <Typography role="status">Đang lưu cài đặt…</Typography>}
@@ -196,7 +243,11 @@ export function SettingsForm({ snapshot, onSave, onDiscardReload, disabled = fal
             {outcome.message} Không rõ máy chủ đã lưu cài đặt chưa — không sửa nội dung, hãy gửi lại đúng phần cũ hoặc tải cấu hình mới.
           </Alert>}
           {outcome.kind === 'rejected' && <Alert severity="error">{outcome.message}</Alert>}
-          {outcome.kind === 'saved' && <Alert severity="success">Đã lưu cài đặt. Cấu hình mới áp dụng cho các đơn mới.</Alert>}
+          {outcome.kind === 'saved' && (
+            <Alert severity="success" onClose={() => setOutcome({ kind: 'editing' })}>
+              Đã lưu cài đặt. Cấu hình mới áp dụng cho các đơn mới.
+            </Alert>
+          )}
           <Stack direction="row" useFlexGap sx={{ gap: 1.5, flexWrap: 'wrap' }}>
             {(outcome.kind === 'editing' || outcome.kind === 'saved' || outcome.kind === 'rejected') &&
               <Button type="submit" variant="contained" disabled={busyNow}>Lưu cài đặt</Button>}
@@ -210,14 +261,14 @@ export function SettingsForm({ snapshot, onSave, onDiscardReload, disabled = fal
       aria-labelledby="reload-settings-title">
       <DialogTitle id="reload-settings-title">Tải cấu hình mới?</DialogTitle>
       <DialogContent>
-        <DialogContentText>Nội dung đang sửa chưa được lưu. Tải cấu hình mới sẽ xoá nội dung này và lấy phiên bản hiện tại từ máy chủ.</DialogContentText>
+        <DialogContentText>Nội dung đang sửa chưa được lưu. Tải cấu hình mới sẽ xóa nội dung này và lấy phiên bản hiện tại từ máy chủ.</DialogContentText>
       </DialogContent>
       <DialogActions>
         <Button disabled={busyNow} onClick={() => setConfirmingReload(false)}>Tiếp tục chỉnh sửa</Button>
-        <Button variant="contained" disabled={busyNow} onClick={() => {
+        <Button variant="contained" color="error" disabled={busyNow} onClick={() => {
           if (busy.current || disabled) return;
           setConfirmingReload(false); onDiscardReload();
-        }}>Xoá và tải cấu hình mới</Button>
+        }}>Xóa và tải cấu hình mới</Button>
       </DialogActions>
     </Dialog>
   </Box>;

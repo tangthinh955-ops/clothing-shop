@@ -153,9 +153,9 @@ describe('admin order list', () => {
     const user = userEvent.setup();
     renderPage('/admin/orders?status=DELIVERED', () => Promise.resolve(page([])));
     expect(await screen.findByText('Không có đơn phù hợp bộ lọc.')).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Xóa lọc' }));
+    await user.click(screen.getByRole('button', { name: 'Xóa bộ lọc' }));
     expect(await screen.findByText('Chưa có đơn hàng nào.')).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Xóa lọc' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Xóa bộ lọc' })).not.toBeInTheDocument();
     expect(screen.getByTestId('url')).toHaveTextContent(/^$/);
   });
 
@@ -182,8 +182,65 @@ describe('admin order list', () => {
     const request = renderPage(path, () => Promise.resolve(page([order])));
     expect(await screen.findByRole('alert')).toHaveTextContent(message);
     expect(request).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'Xóa lọc' }));
+    await user.click(screen.getByRole('button', { name: 'Xóa bộ lọc' }));
     expect(await screen.findByRole('row', { name: order.code })).toBeVisible();
+  });
+
+  it('shows tab badge counts and cancel request count when statusCounts is provided', async () => {
+    const statusCounts = {
+      all: 12,
+      PENDING: 3,
+      CONFIRMED: 2,
+      PACKING: 1,
+      SHIPPED: 2,
+      DELIVERED: 3,
+      CANCELLED: 1,
+      DELIVERY_FAILED: 0,
+      RETURNED_TO_SHOP: 0,
+      pendingCancelRequests: 2,
+    };
+    renderPage('/admin/orders', () => Promise.resolve({ ...page([order], 12), statusCounts }));
+    await screen.findByRole('row', { name: order.code });
+    const tablist = screen.getByRole('tablist', { name: 'Lọc trạng thái đơn hàng' });
+    expect(within(tablist).getByRole('tab', { name: 'Tất cả (12)' })).toBeVisible();
+    expect(within(tablist).getByRole('tab', { name: 'Chờ xác nhận (3)' })).toBeVisible();
+    expect(within(tablist).getByRole('tab', { name: 'Đã hủy (1)' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Khách xin hủy (2)' })).toBeVisible();
+  });
+
+  it('toggles hasCancelRequest and syncs from/to date filters with URL, clearing all with Xóa bộ lọc', async () => {
+    const user = userEvent.setup();
+    const request = renderPage('/admin/orders?page=2', () => Promise.resolve(page([order], 21, 2)));
+    await screen.findByRole('row', { name: order.code });
+
+    const cancelToggle = screen.getByRole('button', { name: 'Khách xin hủy' });
+    expect(cancelToggle).toHaveAttribute('aria-pressed', 'false');
+    await user.click(cancelToggle);
+    await waitFor(() =>
+      expect(request).toHaveBeenLastCalledWith('/admin/orders?hasCancelRequest=true&page=1&pageSize=20'),
+    );
+    expect(cancelToggle).toHaveAttribute('aria-pressed', 'true');
+
+    await user.type(screen.getByLabelText('Từ ngày'), '2026-11-01');
+    await waitFor(() =>
+      expect(request).toHaveBeenLastCalledWith('/admin/orders?from=2026-11-01&hasCancelRequest=true&page=1&pageSize=20'),
+    );
+    await user.type(screen.getByLabelText('Đến ngày'), '2026-11-10');
+    await waitFor(() =>
+      expect(request).toHaveBeenLastCalledWith(
+        '/admin/orders?from=2026-11-01&to=2026-11-10&hasCancelRequest=true&page=1&pageSize=20',
+      ),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Xóa bộ lọc' }));
+    await waitFor(() => expect(request).toHaveBeenLastCalledWith('/admin/orders?page=1&pageSize=20'));
+    expect(screen.getByTestId('url')).toHaveTextContent(/^$/);
+  });
+
+  it('validates from <= to without calling the API when the date range is reversed', async () => {
+    const request = renderPage('/admin/orders?from=2026-11-15&to=2026-11-01', () => Promise.resolve(page([order])));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Từ ngày phải nhỏ hơn hoặc bằng Đến ngày.');
+    expect(request).not.toHaveBeenCalledWith(expect.stringMatching(/^\/admin\/orders/));
   });
 
   it('keeps a customer out of the page without loading any order', async () => {

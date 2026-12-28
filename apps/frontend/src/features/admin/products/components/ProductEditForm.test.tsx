@@ -55,7 +55,7 @@ describe('edit variants of a draft product (color groups + unified price)', () =
     const onDirtyChange = vi.fn();
     const onSubmit = renderForm(undefined, product, onDirtyChange);
 
-    expect(screen.getByLabelText('Giá bán (VND)')).toHaveValue(250000);
+    expect(screen.getByLabelText('Giá bán (VND)')).toHaveValue('250000');
     expect(
       screen.getByText(
         'Sản phẩm này đang có biến thể lệch giá từ dữ liệu cũ. Khi bấm Lưu thay đổi, toàn bộ màu và size sẽ được đồng bộ về mức giá chung ở trên.',
@@ -195,7 +195,7 @@ describe('edit variants of a draft product (color groups + unified price)', () =
     await userEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
     expect(await screen.findByText(/SKU hoặc tổ hợp size\/màu bị trùng/)).toBeVisible();
     expect(onSubmit).toHaveBeenCalledTimes(1);
-    expect(screen.getByLabelText('Giá bán (VND)')).toHaveValue(199000);
+    expect(screen.getByLabelText('Giá bán (VND)')).toHaveValue('199000');
     expect(screen.getByLabelText('SKU đen - XL')).toHaveValue('COTTON-XL');
   });
 

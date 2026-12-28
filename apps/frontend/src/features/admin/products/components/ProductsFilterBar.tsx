@@ -141,11 +141,11 @@ export function ProductsFilterBar({
               aria-pressed={selected}
               onClick={() => onStatusChange(option.value)}
               sx={{
-                minHeight: 32,
+                minHeight: { xs: 44, sm: 32 },
                 px: 1.25,
                 fontSize: '0.8125rem',
                 borderRadius: '6px',
-                color: selected ? '#ffffff' : 'text.secondary',
+                color: selected ? 'primary.contrastText' : 'text.secondary',
               }}
             >
               {option.label}

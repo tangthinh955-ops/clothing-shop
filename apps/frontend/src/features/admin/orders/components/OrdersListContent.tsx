@@ -1,9 +1,10 @@
 import {
-  Box, Button, Chip, Link as MuiLink, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography,
+  Box, Button, Link as MuiLink, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography,
 } from '@mui/material';
 import { Link } from 'react-router';
 import { adminPalette } from '../../../../theme/adminTheme';
 import { formatMoney } from '../../../catalog/catalogFormat';
+import { CancelRequestBadge } from '../../shared/components/StatusBadge';
 import type { AdminOrderRow } from '../api/admin-orders.api';
 import { formatOrderTime, METHOD_LABELS, SOURCE_LABELS } from '../orderLabels';
 import { OrderStatusChip } from './OrderStatusChip';
@@ -12,19 +13,6 @@ interface OrdersListContentProps {
   items: AdminOrderRow[];
   listSearch: string;
   isMobile: boolean;
-}
-
-function CancelRequestBadge() {
-  return <Chip
-    size="small"
-    label="Khách xin hủy"
-    sx={{
-      bgcolor: adminPalette.errorSoft,
-      color: adminPalette.error,
-      border: '1px solid #f5c2c7',
-      fontWeight: 600,
-    }}
-  />;
 }
 
 export function OrdersListContent({ items, listSearch, isMobile }: OrdersListContentProps) {

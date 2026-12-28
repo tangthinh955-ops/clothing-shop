@@ -8,6 +8,33 @@ import { MailService } from '../mail/mail.service.js';
 import type { LoginDto, RegisterDto, ResetPasswordDto } from './dto/auth.dto.js';
 import { identitySelect, type UserIdentity } from './identity.js';
 
+export const ACCOUNT_LOCKOUT_THRESHOLD = 5;
+export const ACCOUNT_LOCKOUT_DURATION_MS = 15 * 60_000;
+export const PENDING_TOTP_TTL_MS = 5 * 60_000;
+
+export type LoginResult =
+  | { requiresTotp: true; userId: string }
+  | { requiresTotp: false; user: UserIdentity };
+
+export async function recordFailedLoginAttempt(tx: Prisma.TransactionClient, userId: string, now: Date): Promise<boolean> {
+  const current = await tx.user.findUnique({
+    where: { id: userId },
+    select: { failedLoginAttempts: true, lockedUntil: true },
+  });
+  if (!current) return false;
+  const expiredLock = current.lockedUntil !== null && current.lockedUntil <= now;
+  const nextAttempts = expiredLock ? 1 : current.failedLoginAttempts + 1;
+  const shouldLock = nextAttempts >= ACCOUNT_LOCKOUT_THRESHOLD;
+  await tx.user.update({
+    where: { id: userId },
+    data: {
+      failedLoginAttempts: nextAttempts,
+      lockedUntil: shouldLock ? new Date(now.getTime() + ACCOUNT_LOCKOUT_DURATION_MS) : (expiredLock ? null : current.lockedUntil),
+    },
+  });
+  return shouldLock;
+}
+
 export const hashPassword = (password: string): Promise<string> => argon2.hash(password,
   { type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 });
 const tokenHash = (token: string): string => createHash('sha256').update(token).digest('hex');
@@ -33,13 +60,47 @@ export class AuthService implements OnModuleInit {
     this.deliver(dto.email, 'verify-email', raw);
   }
 
-  async login(dto: LoginDto): Promise<UserIdentity> {
-    const user = await this.db.user.findUnique({ where: { email: dto.email }, select: { ...identitySelect, passwordHash: true } });
+  async login(dto: LoginDto): Promise<LoginResult> {
+    const user = await this.db.user.findUnique({
+      where: { email: dto.email },
+      select: {
+        ...identitySelect,
+        passwordHash: true,
+        failedLoginAttempts: true,
+        lockedUntil: true,
+        totpEnabledAt: true,
+      },
+    });
     const correct = await argon2.verify(user?.passwordHash ?? this.dummyHash, dto.password);
-    if (!user || !correct || user.disabledAt) throw this.badLogin();
-    const fresh = await this.db.user.findUnique({ where: { id: user.id }, select: { ...identitySelect, passwordHash: true } });
+    if (!user || user.disabledAt) throw this.badLogin();
+    const now = new Date();
+    if (user.lockedUntil && user.lockedUntil > now) throw this.badLogin();
+    if (!correct) {
+      await this.db.$transaction((tx) => recordFailedLoginAttempt(tx, user.id, now));
+      throw this.badLogin();
+    }
+    const fresh = await this.db.user.findUnique({
+      where: { id: user.id },
+      select: {
+        ...identitySelect,
+        passwordHash: true,
+        failedLoginAttempts: true,
+        lockedUntil: true,
+        totpEnabledAt: true,
+      },
+    });
     if (!fresh || fresh.disabledAt || fresh.passwordHash !== user.passwordHash) throw this.badLogin();
-    return fresh;
+    if (fresh.lockedUntil && fresh.lockedUntil > now) throw this.badLogin();
+    if (fresh.role === 'ADMIN' && fresh.totpEnabledAt) {
+      return { requiresTotp: true, userId: fresh.id };
+    }
+    if (fresh.failedLoginAttempts > 0 || fresh.lockedUntil !== null) {
+      await this.db.user.update({
+        where: { id: fresh.id },
+        data: { failedLoginAttempts: 0, lockedUntil: null },
+      });
+    }
+    return { requiresTotp: false, user: fresh };
   }
 
   async requestToken(email: string, kind: TokenKind): Promise<void> {
@@ -72,7 +133,10 @@ export class AuthService implements OnModuleInit {
     const passwordHash = await hashPassword(dto.password);
     await this.db.$transaction(async (tx) => {
       const row = await this.consume(tx, dto.token, 'RESET_PASSWORD');
-      await tx.user.update({ where: { id: row.userId }, data: { passwordHash, sessionVersion: { increment: 1 } } });
+      await tx.user.update({
+        where: { id: row.userId },
+        data: { passwordHash, sessionVersion: { increment: 1 }, failedLoginAttempts: 0, lockedUntil: null },
+      });
       await tx.authToken.updateMany({ where: { userId: row.userId, kind: 'RESET_PASSWORD', usedAt: null }, data: { usedAt: new Date() } });
       await tx.session.deleteMany({ where: { sess: { path: ['userId'], equals: row.userId } } });
     });

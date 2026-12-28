@@ -8,6 +8,8 @@ declare module 'express-session' {
     csrfToken?: string;
     authenticatedAt?: number;
     lastSeenAt?: number;
+    pendingTotpUserId?: string;
+    pendingTotpExpiresAt?: number;
   }
 }
 

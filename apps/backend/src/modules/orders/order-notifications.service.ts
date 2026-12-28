@@ -9,6 +9,14 @@ import { PrismaService } from '../prisma/prisma.service.js';
 const ORDER_CREATED_SHOP = 'order.created.shop';
 const ORDER_CANCELLED_SHOP = 'order.cancelled.shop';
 const ORDER_CANCEL_REQUESTED_SHOP = 'order.cancel-requested.shop';
+export const CUSTOMER_ORDER_EVENTS = [
+  'order.created.customer',
+  'order.confirmed.customer',
+  'order.shipped.customer',
+  'order.delivered.customer',
+  'order.cancelled.customer',
+] as const;
+export type CustomerOrderEvent = (typeof CUSTOMER_ORDER_EVENTS)[number];
 const MONEY = new Intl.NumberFormat('vi-VN');
 const MINUTE_MS = 60000;
 const MAX_ATTEMPTS = 5;
@@ -21,7 +29,7 @@ const ABANDONED_PENDING_MS = MINUTE_MS;
 const ABANDONED_SENDING_MS = 5 * MINUTE_MS;
 const BATCH_SIZE = 50;
 
-const ORDER_SELECT = { id: true, code: true, method: true, totalVnd: true, items: { select: { quantity: true } } } as const;
+const ORDER_SELECT = { id: true, code: true, method: true, totalVnd: true, trackingNumber: true, items: { select: { quantity: true } } } as const;
 
 type NoticeOrder = Prisma.OrderGetPayload<{ select: typeof ORDER_SELECT }>;
 
@@ -73,6 +81,24 @@ export class OrderNotificationsService {
     return this.dispatch(code, ORDER_CANCELLED_SHOP);
   }
 
+  async enqueueCustomerEvent(
+    tx: Prisma.TransactionClient,
+    event: CustomerOrderEvent,
+    orderId: string,
+    recipientEmail: string | null | undefined,
+  ): Promise<void> {
+    const recipient = recipientEmail?.trim().toLowerCase();
+    if (!recipient) return;
+    await tx.notificationDelivery.createMany({
+      data: [{ orderId, event, recipient, occurrenceKey: '', status: 'PENDING' }],
+      skipDuplicates: true,
+    });
+  }
+
+  dispatchCustomerEvent(code: string, event: CustomerOrderEvent) {
+    return this.dispatch(code, event);
+  }
+
   /** One pass over everything due at `now`: failed deliveries whose wait is over and those a restart abandoned. */
   async processDue(now: Date): Promise<void> {
     const due = await this.db.notificationDelivery.findMany({
@@ -85,13 +111,17 @@ export class OrderNotificationsService {
       select: { id: true, event: true, recipient: true, status: true, attempts: true, order: { select: ORDER_SELECT } },
     });
     if (due.length === 0) return;
-    const active = await this.db.user.findMany({ where: { role: 'ADMIN', disabledAt: null, email: { in: due.map((row) => row.recipient) } }, select: { email: true } });
+    const shopRecipients = due.filter((row) => row.event.endsWith('.shop')).map((row) => row.recipient);
+    const active = shopRecipients.length > 0
+      ? await this.db.user.findMany({ where: { role: 'ADMIN', disabledAt: null, email: { in: shopRecipients } }, select: { email: true } })
+      : [];
     const activeEmails = new Set(active.map((user) => user.email));
     for (const delivery of due) {
       const { code } = delivery.order;
       try {
         const mail = this.render(delivery.event, delivery.order);
-        if (!activeEmails.has(delivery.recipient) || !mail || delivery.attempts >= MAX_ATTEMPTS) {
+        const isShopEvent = delivery.event.endsWith('.shop');
+        if ((isShopEvent && !activeEmails.has(delivery.recipient)) || !mail || delivery.attempts >= MAX_ATTEMPTS) {
           await this.giveUp(delivery, code);
           continue;
         }
@@ -123,6 +153,38 @@ export class OrderNotificationsService {
       return {
         subject: `Khách xin hủy đơn ${order.code} | ${SHOP_NAME}`,
         text: `Khách xin hủy đơn ${order.code} đang đóng gói. Đơn chưa bị hủy và hàng vẫn đang giữ.\n\nĐồng ý: bấm "Hủy đơn". Không đồng ý: bấm "Từ chối yêu cầu hủy" và nhập lý do, khách sẽ thấy; hàng vẫn gửi đi thì bấm "Bàn giao". Lý do xem trên trang đơn.\n\n${link}`,
+      };
+    }
+    const lookupLink = `Tra cứu đơn hàng: ${this.config.appOrigin}/orders/lookup`;
+    if (event === 'order.created.customer') {
+      return {
+        subject: `Đã tiếp nhận đơn hàng ${order.code} | ${SHOP_NAME}`,
+        text: `Xin chào,\n\n${SHOP_NAME} đã tiếp nhận đơn hàng ${order.code} của bạn.\nTổng tiền: ${MONEY.format(Number(order.totalVnd))} ₫\n\nChúng tôi sẽ sớm kiểm tra và cập nhật trạng thái đơn hàng.\n\n${lookupLink}`,
+      };
+    }
+    if (event === 'order.confirmed.customer') {
+      return {
+        subject: `Đã xác nhận đơn hàng ${order.code} | ${SHOP_NAME}`,
+        text: `Xin chào,\n\nĐơn hàng ${order.code} của bạn đã được ${SHOP_NAME} xác nhận và đang được chuẩn bị để giao.\n\n${lookupLink}`,
+      };
+    }
+    if (event === 'order.shipped.customer') {
+      const trackingLine = order.trackingNumber ? `\nMã vận đơn: ${order.trackingNumber}` : '';
+      return {
+        subject: `Đơn hàng ${order.code} đang được giao | ${SHOP_NAME}`,
+        text: `Xin chào,\n\nĐơn hàng ${order.code} của bạn đã được bàn giao cho đơn vị vận chuyển.${trackingLine}\n\nBạn có thể tra cứu tiến trình đơn hàng tại đây:\n${lookupLink}`,
+      };
+    }
+    if (event === 'order.delivered.customer') {
+      return {
+        subject: `Đơn hàng ${order.code} đã giao thành công | ${SHOP_NAME}`,
+        text: `Xin chào,\n\nĐơn hàng ${order.code} đã được giao thành công. Cảm ơn bạn đã mua sắm tại ${SHOP_NAME}.\n\n${lookupLink}`,
+      };
+    }
+    if (event === 'order.cancelled.customer') {
+      return {
+        subject: `Đơn hàng ${order.code} đã bị hủy | ${SHOP_NAME}`,
+        text: `Xin chào,\n\nĐơn hàng ${order.code} của bạn đã được hủy. Nếu có thắc mắc, vui lòng liên hệ ${SHOP_NAME}.\n\n${lookupLink}`,
       };
     }
     return null;

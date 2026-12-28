@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { InventoryOperationsService } from '../inventory/inventory-operations.service.js';
+import { PaymentsService } from '../payments/payments.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { INVALID_CODE_SHAPE, orderAccessNotFound } from './order-access.service.js';
 import { lookupTokenHash } from './order-command.js';
@@ -26,6 +27,7 @@ export class OrderCancellationService {
     @Inject(OrderTransitionRunner) private readonly runner: OrderTransitionRunner,
     @Inject(InventoryOperationsService) private readonly inventory: InventoryOperationsService,
     @Inject(OrderNotificationsService) private readonly notifications: OrderNotificationsService,
+    @Inject(PaymentsService) private readonly payments: PaymentsService,
   ) {}
 
   async cancel(input: { code: string; token: string; sessionId: string; key: string | undefined; expectedVersion: number; reason: string }): Promise<OrderCancellationView> {
@@ -44,6 +46,7 @@ export class OrderCancellationService {
       },
       effect: async (tx, order) => {
         await this.inventory.release(tx, `order:${orderId}:release`, await this.runner.linesOf(tx, orderId), { type: 'GUEST' }, `Khách hủy đơn ${order.code}`);
+        await this.payments.createOrderCancellationObligationInTx(tx, orderId, null);
         await this.notifications.enqueueOrderCancelled(tx, orderId);
         applied = true;
         return { cancelledAt: new Date(), cancelReason: input.reason };

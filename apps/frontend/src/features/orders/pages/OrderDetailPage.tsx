@@ -1,15 +1,22 @@
-import { Alert, Box, Button, Link, Paper, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, Link, Paper, Stack, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Link as RouterLink, useLocation, useParams } from 'react-router';
 import { formatMoney } from '../../catalog/catalogFormat';
 import { ApiError } from '../../../shared/api/client';
 import { pageTitle, seller } from '../../../shared/shop';
-import { ordersApi, type OrderStatus } from '../api/orders.api';
+import { ordersApi, type OrderStatus, type PaymentSummaryView } from '../api/orders.api';
 import { OrderCancelAction } from '../components/OrderCancelAction';
 import { OrderCancelRequestAction } from '../components/OrderCancelRequestAction';
+import { VietQrCard } from '../components/VietQrCard';
 import { ORDER_STATUS_LABELS } from '../orderStatusLabels';
 import { sha256Hex } from '../token-tag';
+
+const PAYMENT_STATUS_META: Record<PaymentSummaryView['paymentStatus'], { label: string; color: 'default' | 'warning' | 'success' }> = {
+  UNPAID: { label: 'Chưa thanh toán', color: 'default' },
+  PARTIALLY_PAID: { label: 'Đã thanh toán một phần', color: 'warning' },
+  PAID: { label: 'Đã thanh toán đủ', color: 'success' },
+};
 
 const ENTRY_TIME = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' });
 // Display only: the backend decides again under the order lock.
@@ -98,11 +105,21 @@ export function OrderDetailPage() {
       <Typography component="h1" variant="h4" sx={{ fontWeight: 700, overflowWrap: 'anywhere' }}>
         {query.data.order.code}
       </Typography>
-      <Typography>
-        Trạng thái: <strong>{ORDER_STATUS_LABELS[query.data.order.status]}</strong> · {query.data.order.method === 'COD'
-          ? 'Thanh toán khi nhận hàng (COD)' : query.data.order.method}
-        {query.data.order.status === 'PENDING' && <> — <strong>chưa thu tiền</strong></>}
-      </Typography>
+      <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+        <Typography>
+          Trạng thái: <strong>{ORDER_STATUS_LABELS[query.data.order.status]}</strong> · {query.data.order.method === 'COD'
+            ? 'Thanh toán khi nhận hàng (COD)' : 'Chuyển khoản ngân hàng (VietQR)'}
+          {query.data.order.status === 'PENDING' && query.data.order.method === 'COD' && <> — <strong>chưa thu tiền</strong></>}
+        </Typography>
+        {query.data.order.paymentSummary && (
+          <Chip
+            size="small"
+            color={PAYMENT_STATUS_META[query.data.order.paymentSummary.paymentStatus].color}
+            label={PAYMENT_STATUS_META[query.data.order.paymentSummary.paymentStatus].label}
+          />
+        )}
+      </Stack>
+      {query.data.order.vietQr && <VietQrCard vietQr={query.data.order.vietQr} />}
       {query.data.order.trackingNumber
         && <Typography sx={{ overflowWrap: 'anywhere' }}>Mã vận đơn: {query.data.order.trackingNumber}</Typography>}
       {query.data.order.deliveredAt

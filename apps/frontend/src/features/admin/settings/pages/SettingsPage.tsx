@@ -1,9 +1,13 @@
-import { Alert, Box, Button, Stack, Typography } from '@mui/material';
+import { Stack, Typography } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { ApiError } from '../../../../shared/api/client';
 import { pageTitle } from '../../../../shared/shop';
+import { AdminErrorState } from '../../shared/components/AdminErrorState';
+import { AdminLoadingState } from '../../shared/components/AdminLoadingState';
+import { AdminPageHeader } from '../../shared/components/AdminPageHeader';
 import { settingsApi, settingsKey, type AdminSettings, type SettingsUpdateInput } from '../api/settings.api';
+import { AdminTotpCard } from '../components/AdminTotpCard';
 import { SettingsForm } from '../components/SettingsForm';
 
 export function SettingsPage() {
@@ -49,22 +53,20 @@ export function SettingsPage() {
 
   return <Stack spacing={3} sx={{ minWidth: 0 }}>
     <title>{pageTitle('Cài đặt | Quản trị')}</title>
-    <Box>
-      <Typography component="h1" variant="h3">Cài đặt cửa hàng</Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-        Thiết lập phí giao hàng, hạn thanh toán và tài khoản nhận chuyển khoản VietQR.
-      </Typography>
-    </Box>
-    {settings.isPending && <Typography role="status" color="text.secondary">Đang tải cài đặt…</Typography>}
-    {settings.isError && <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
-      <Alert severity="error" sx={{ width: '100%' }}>
-        {settings.error instanceof ApiError ? settings.error.message : 'Chưa tải được cài đặt. Vui lòng thử lại.'}
-      </Alert>
-      {!data && <Button variant="outlined" disabled={operation !== null || settings.isFetching}
-        onClick={() => { void reloadConfiguration(); }}>Tải lại cài đặt</Button>}
-    </Stack>}
+    <AdminPageHeader
+      title="Cài đặt cửa hàng"
+      subtitle="Thiết lập phí giao hàng, hạn thanh toán và tài khoản nhận chuyển khoản VietQR."
+    />
+    {settings.isPending && <AdminLoadingState label="Đang tải cài đặt…" variant="cards" rows={2} />}
+    {settings.isError && <AdminErrorState
+      message={settings.error instanceof ApiError ? settings.error.message : 'Chưa tải được cài đặt. Vui lòng thử lại.'}
+      retryLabel="Tải lại cài đặt"
+      {...(!data ? { onRetry: () => { void reloadConfiguration(); } } : {})}
+      retrying={operation !== null || settings.isFetching}
+    />}
     {settings.isFetching && data && <Typography role="status" color="text.secondary">Đang tải cấu hình mới…</Typography>}
     {data && <SettingsForm key={formEpoch} snapshot={data} disabled={operation !== null} onSave={save}
       onDiscardReload={() => { void reloadConfiguration(); }} />}
+    <AdminTotpCard />
   </Stack>;
 }

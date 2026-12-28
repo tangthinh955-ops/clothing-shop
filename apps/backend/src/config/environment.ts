@@ -9,7 +9,12 @@ export interface AppConfig {
   appOrigin: string;
   sessionSecret: string;
   trustProxyHops: number;
+  uploadStorage: 'local' | 'cloudinary';
   uploadsDir: string;
+  cloudinaryCloudName: string;
+  cloudinaryApiKey: string;
+  cloudinaryApiSecret: string;
+  cloudinaryFolder: string;
   swaggerEnabled: boolean;
   mailMode: 'preview' | 'resend';
   mailPreviewDir: string;
@@ -75,10 +80,27 @@ export function readEnvironment(env: Record<string, string | undefined>): AppCon
   const trustProxyHops = proxyHops(env['TRUST_PROXY']?.trim());
   // HTTPS ends at the reverse proxy; without trusting it the secure session cookie is never sent and every client shares one IP.
   if (nodeEnv === 'production' && trustProxyHops === 0) throw new Error('Invalid configuration: TRUST_PROXY is required in production');
+  const uploadStorage = env['UPLOAD_STORAGE']?.trim() || 'local';
+  if (uploadStorage !== 'local' && uploadStorage !== 'cloudinary') {
+    throw new Error('Invalid configuration: UPLOAD_STORAGE must be local or cloudinary');
+  }
   const configuredUploads = env['UPLOADS_DIR']?.trim();
   if (configuredUploads && !path.isAbsolute(configuredUploads)) throw new Error('Invalid configuration: UPLOADS_DIR must be an absolute path');
-  if (nodeEnv === 'production' && !configuredUploads) throw new Error('Invalid configuration: UPLOADS_DIR is required in production');
+  if (nodeEnv === 'production' && uploadStorage === 'local' && !configuredUploads) {
+    throw new Error('Invalid configuration: UPLOADS_DIR is required in production');
+  }
   const uploadsDir = configuredUploads ? path.resolve(configuredUploads) : path.join(localDir, nodeEnv === 'test' ? 'test-uploads' : 'uploads');
-  return { nodeEnv, host, port, databaseUrl, appOrigin, sessionSecret, trustProxyHops, uploadsDir,
+  const cloudinaryCloudName = uploadStorage === 'cloudinary' ? required('CLOUDINARY_CLOUD_NAME') : '';
+  const cloudinaryApiKey = uploadStorage === 'cloudinary' ? required('CLOUDINARY_API_KEY') : '';
+  const cloudinaryApiSecret = uploadStorage === 'cloudinary' ? required('CLOUDINARY_API_SECRET') : '';
+  const cloudinaryFolder = (env['CLOUDINARY_FOLDER']?.trim() || 'adecy-products').replace(/^\/+|\/+$/g, '');
+  if (uploadStorage === 'cloudinary') {
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(cloudinaryCloudName)) throw new Error('Invalid configuration: CLOUDINARY_CLOUD_NAME');
+    if (/REPLACE|CHANGE_ME/.test(cloudinaryApiKey)) throw new Error('Invalid configuration: CLOUDINARY_API_KEY');
+    if (/REPLACE|CHANGE_ME/.test(cloudinaryApiSecret)) throw new Error('Invalid configuration: CLOUDINARY_API_SECRET');
+    if (!/^[A-Za-z0-9/_-]{1,32}$/.test(cloudinaryFolder)) throw new Error('Invalid configuration: CLOUDINARY_FOLDER');
+  }
+  return { nodeEnv, host, port, databaseUrl, appOrigin, sessionSecret, trustProxyHops, uploadStorage, uploadsDir,
+    cloudinaryCloudName, cloudinaryApiKey, cloudinaryApiSecret, cloudinaryFolder,
     swaggerEnabled, mailMode, mailPreviewDir: env['MAIL_PREVIEW_DIR'] ?? '../../.local/mailbox', resendApiKey, mailFrom };
 }

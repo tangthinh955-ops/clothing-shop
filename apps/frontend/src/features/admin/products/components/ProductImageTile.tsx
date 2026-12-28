@@ -1,4 +1,6 @@
-import { Box, Button, Chip, Stack, Typography } from '@mui/material';
+import { Box, Button, Stack, Typography } from '@mui/material';
+import { adminPalette, adminRadius } from '../../../../theme/adminTheme';
+import { StatusBadge } from '../../shared/components/StatusBadge';
 
 interface Props {
   productName: string;
@@ -14,10 +16,18 @@ interface Props {
 export function ProductImageTile({ productName, url, position, total, saved, disabled, onMove, onRemove }: Props) {
   return <Box component="li" sx={{ minWidth: 0 }}>
     <Box component="img" src={url} alt={`Ảnh ${position} của ${productName}${saved ? '' : ' (chưa lưu)'}`}
-      sx={{ display: 'block', width: '100%', aspectRatio: '3 / 4', objectFit: 'cover', bgcolor: 'action.hover' }} />
+      sx={{
+        display: 'block',
+        width: '100%',
+        aspectRatio: '3 / 4',
+        objectFit: 'cover',
+        bgcolor: 'action.hover',
+        borderRadius: adminRadius.sm,
+        border: `1px solid ${adminPalette.border}`,
+      }} />
     <Stack direction="row" useFlexGap sx={{ alignItems: 'center', gap: 1, flexWrap: 'wrap', mt: 0.5 }}>
       <Typography variant="body2">Ảnh {position}{saved ? '' : ' · chưa lưu'}</Typography>
-      {position === 1 && <Chip size="small" label="Ảnh chính" />}
+      {position === 1 && <StatusBadge label="Ảnh chính" tone="primary" />}
     </Stack>
     <Stack direction="row" useFlexGap sx={{ gap: 0.5, flexWrap: 'wrap', mt: 0.5 }}>
       <Button size="small" color="inherit" disabled={disabled || position === 1} aria-label={`Đưa ảnh ${position} lên trước`}

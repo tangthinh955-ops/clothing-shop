@@ -2,6 +2,284 @@
 
 Kế hoạch: [docs/plan.md](docs/plan.md). Cập nhật theo kết quả thật, không ghi pass cho việc chưa chạy.
 
+## Ngày 25/12/2026 — D1.1 & D1.2: Lưu ảnh Cloudinary & Cấu hình Deploy miễn phí (Vercel + Render + Neon + UptimeRobot) + Bảng tóm tắt test
+
+**Phạm vi đã duyệt:** người dùng chốt lưu bảng tóm tắt test, chuyển deploy từ VPS hết hạn sang bộ miễn phí **Vercel (Frontend) + Render Free (Backend) + Neon Free (PostgreSQL) + Cloudinary Free (Ảnh) + UptimeRobot (giữ Render thức)**, **0 migration DB**, **0 dependency mới**. **Đã viết code/cấu hình và agent đã kiểm tra local (`typecheck`, `build`, 91/91 unit test backend); chưa commit/push/deploy.**
+
+**Các thay đổi chính:**
+- **Bảng tóm tắt test:** tạo `docs/test-checklist.md` gom gọn toàn bộ thao tác chạy thử và lệnh test cho `AD.1` → `M4.6 + M4.7`.
+- **D1.1 — Cloudinary (`UPLOAD_STORAGE=cloudinary`):**
+  - `environment.ts` & `environment.spec.ts`: bổ sung `UPLOAD_STORAGE` (`local` mặc định | `cloudinary`) và bộ biến `CLOUDINARY_*` (production dùng Cloudinary không bắt buộc `UPLOADS_DIR`, giới hạn độ dài `CLOUDINARY_FOLDER <= 32` để `storageKey` luôn nằm trong `VarChar(80)`).
+  - `CloudinaryStorageService` (`cloudinary-storage.service.ts`): ký SHA-1 và gọi Cloudinary REST API bằng `fetch` + `node:crypto` thuần (upload WebP sau khi `sharp` kiểm duyệt, đọc WebP và xóa ảnh mồ côi).
+  - `UploadsService` & `UploadsModule`: tự động rẽ nhánh lưu/đọc/dọn theo prefix `cld:` trong `storageKey`, giữ nguyên quyền `PUBLISHED`/Admin và giữ nguyên chế độ `local` khi dev/test.
+- **D1.2 — Cấu hình & tài liệu deploy:**
+  - `render.yaml`: Render Blueprint cho `adecy-api` (Node 24.22.1, `preDeployCommand` chạy `prisma migrate deploy`, `TRUST_PROXY=2`, `UPLOAD_STORAGE=cloudinary`, healthcheck `/api/v1/health/live`).
+  - `apps/frontend/vercel.json`: proxy `/api/:path*` sang Render để giữ same-origin cookie `__Host-shop.sid` + CSRF, kèm SPA fallback `/(.*)` → `/index.html`.
+  - `deploy/render.env.example`, `docs/deploy-render-vercel.md` (hướng dẫn từng bước Neon Direct Connection, Cloudinary, Render, Vercel, tạo Admin và cài UptimeRobot ping `/api/v1/health/live`) và cập nhật liên kết trong `README.md`.
+
+**Kiểm tra:**
+- `typecheck` & `build` toàn repo: **0 lỗi** (frontend 1156 module).
+- Backend unit tests: **10/10 file, 91/91 test đạt** (`environment.spec.ts` 11/11, `cloudinary-storage.service.spec.ts` 5/5).
+
+## Ngày 20/12/2026 — M4.6 & M4.7: Chuyển khoản VietQR NAPAS, Sổ thanh toán & Đối soát COD, Hoàn tiền thủ công và Hết hạn đơn chuyển khoản
+
+**Phạm vi đã duyệt:** tiếp tục theo chỉ dẫn tự động thực hiện toàn bộ phần còn lại ("cứ ghi kế hoạch cho tôi sau đó thực hiện"). Triển khai song song Backend + Migration (Helium) và Frontend (Hydrogen), **1 Prisma migration** và thêm dependency offline `qrcode` (`@clothing/backend`) để sinh mã QR chuẩn ISO/IEC 18004 ngay trên server. **Đã viết code và agent đã kiểm tra local toàn bộ (`typecheck`, `build`, 10 tools + 85 backend unit, 6 integration PostgreSQL, frontend unit & Playwright E2E `vietqr-payments.spec.ts` 1/1); chưa commit/push/deploy.**
+
+**Các thay đổi chính:**
+- **Database (`20261220100000_add_payments_and_refunds`):** thêm 4 enum (`PaymentExceptionKind`, `RefundObligationReason`, `RefundObligationStatus`, `RefundStatus`) và 4 bảng (`payments` với unique `(receivingAccount, normalizedReference)`, `payment_allocations`, `refund_obligations`, `refunds`) kèm ràng buộc `CHECK amountVnd > 0`.
+- **Backend (`PaymentsModule` + `OrdersModule` + `SettingsModule` + `DashboardModule`):**
+  - `vietqr.util.ts`: dựng chuỗi NAPAS 247 VietQR EMVCo TLV (`A000000727`, `QRIBFTTA`, `704`, CRC-16/CCITT-FALSE) và sinh SVG QR cục bộ trên server qua `qrcode` (không gửi dữ liệu đơn ra dịch vụ QR bên ngoài).
+  - Mở `BANK_TRANSFER` trong `CheckoutService`, `OrderCreationService` (đính kèm `vietQr` ngay sau commit transaction) và `AdminInstagramOrderService`; snapshot `bankDeadlineAt` theo `bankDeadlineMinutes` của Cài đặt; `SettingsService.publicView` trả `bankTransferAvailable`.
+  - `PaymentsService` + `AdminPaymentsController`: ghi nhận chuyển khoản / đối soát COD dưới khóa dòng `Order`, tách ngoại lệ `OVERPAYMENT`, `LATE_PAYMENT` (sau hạn, không phục hồi đơn) và `PAYMENT_AFTER_CANCELLATION` (tạo nghĩa vụ hoàn 100% trong cùng transaction); ràng buộc `confirm` chỉ cho phép khi `BANK_TRANSFER` đủ tiền trước hạn; tự sinh `RefundObligation` khi hủy đơn / nhận hàng hoàn theo bất biến `completed refunds + reserved <= valid receipts`; vòng đời hoàn tiền thủ công `PENDING → PROCESSING → SUCCEEDED/FAILED` và `VOIDED` có lý do.
+  - `PaymentExpiryService` (`M4.7`): tự động hủy đơn `BANK_TRANSFER` quá hạn chưa đủ tiền (`PAYMENT_EXPIRED`), giải phóng `reserved` stock và sinh nghĩa vụ hoàn nếu đã thu một phần; chạy catch-up khi khởi động, sweep định kỳ 60 giây và chạy nhẹ trước `CheckoutService.quote`.
+  - `AdminDashboardService`: bổ sung `attention.openRefundObligationsCount`.
+- **Frontend:**
+  - Storefront: `CheckoutPage.tsx` cho phép chọn `COD` hoặc `Chuyển khoản ngân hàng (VietQR)` (khi shop đã cấu hình tài khoản); `OrderConfirmation.tsx` và `OrderDetailPage.tsx` hiển thị `VietQrCard.tsx` (QR nội bộ + copy STK/nội dung + hạn thanh toán) và trạng thái thanh toán.
+  - Admin: `OrderPaymentsPanel.tsx` trên chi tiết đơn (xem sổ thu/hoàn, cảnh báo ngoại lệ, hộp thoại `Ghi nhận chuyển khoản` / `Ghi nhận đối soát COD`, tạo lệnh hoàn tiền, cập nhật trạng thái hoàn và hủy nghĩa vụ); `OrderActions.tsx` mở nút `Xác nhận đơn` cho đơn `BANK_TRANSFER` đã `PAID`; `AdminInstagramOrderCreatePage.tsx` hỗ trợ chọn `BANK_TRANSFER`; Dashboard cảnh báo nghĩa vụ hoàn tiền đang mở.
+
+| File | Thay đổi |
+|---|---|
+| `apps/backend/prisma/schema.prisma`, `prisma/migrations/20261220100000_add_payments_and_refunds/migration.sql` (mới) | Thêm sổ `payments`, `payment_allocations`, `refund_obligations`, `refunds` và CHECK > 0. |
+| `apps/backend/src/modules/payments/*` (mới: `vietqr.util.ts`, `vietqr.util.spec.ts`, `payments.types.ts`, `dto/payments.dto.ts`, `payments.service.ts`, `payment-expiry.service.ts`, `admin-payments.controller.ts`, `payments.module.ts`) | Sinh VietQR nội bộ, sổ thanh toán/hoàn tiền, đối soát COD, xử lý ngoại lệ và tự động hết hạn đơn chuyển khoản. |
+| `apps/backend/src/modules/settings/settings.service.ts`, `modules/orders/{checkout.service.ts,order-creation.service.ts,admin-instagram-order.service.ts,order-transition-runner.service.ts,admin-order-transitions.service.ts,order-cancellation.service.ts,order-access.service.ts,admin-orders.service.ts,orders.module.ts,dto/*}`, `modules/dashboard/admin-dashboard.service.ts` | Gắn `BANK_TRANSFER`, `vietQr`, kiểm tra đủ tiền trước hạn khi xác nhận, sinh nghĩa vụ hoàn khi hủy/nhận hoàn và cảnh báo Dashboard. |
+| `apps/backend/test/payments.integration.spec.ts` (mới), `test/payment-expiry.integration.spec.ts` (mới) | 6 ca integration test PostgreSQL thật cho toàn bộ luồng VietQR, phân bổ, thu dư, hoàn tiền, COD, hết hạn và tiền muộn/sau hủy. |
+| `apps/frontend/src/features/orders/components/VietQrCard.tsx` (mới), `api/orders.api.ts`, `pages/OrderDetailPage.tsx`, `features/checkout/{api/*,hooks/*,pages/CheckoutPage.tsx,components/OrderConfirmation.tsx}` | Chọn chuyển khoản VietQR khi đặt hàng và hiển thị thẻ VietQR nội bộ. |
+| `apps/frontend/src/features/admin/orders/{api/admin-payments.api.ts (mới),components/OrderPaymentsPanel.tsx (mới),components/OrderPaymentsPanel.test.tsx (mới),components/OrderActions.tsx,pages/AdminOrderDetailPage.tsx,pages/AdminInstagramOrderCreatePage.tsx}`, `features/admin/dashboard/{api/dashboard.api.ts,pages/AdminPage.tsx}` | Bảng Thanh toán & Hoàn tiền trên chi tiết đơn Admin, mở xác nhận đơn chuyển khoản đã `PAID`, tạo đơn Instagram chuyển khoản và cảnh báo nghĩa vụ hoàn tiền. |
+| `apps/frontend/e2e/vietqr-payments.spec.ts` (mới) | Playwright E2E khách đặt đơn VietQR → thấy mã QR nội bộ → Admin ghi nhận chuyển khoản → xác nhận đơn. |
+| `progress.md` | Ghi nhận kết quả `M4.6 + M4.7`. |
+
+**Kiểm tra:**
+- **Typecheck & Build:** `./tools/npm.ps1 run typecheck` **0 lỗi**; `./tools/npm.ps1 run build` đạt (frontend 1156 module).
+- **Backend Unit & Integration PostgreSQL:** `10/10` tools + `85/85` backend unit (`vietqr.util.spec.ts` 5/5); `payments.integration.spec.ts` + `payment-expiry.integration.spec.ts` đạt **6/6**.
+- **Frontend Unit:** `OrderPaymentsPanel.test.tsx` (3/3), `AdminOrderDetailPage.test.tsx` (101/101), `AdminInstagramOrderCreatePage.test.tsx` (5/5), `CheckoutPage.test.tsx` (29/29), `AdminPage.test.tsx` (10/10), `InventoryPage.test.tsx` & `OrderDetailPage.test.tsx` xác nhận đạt.
+- **Playwright E2E thật (`vietqr-payments.spec.ts`):** đạt **1/1** (6,5s).
+
+## Ngày 20/12/2026 — M3.17: Bảo mật Admin 2FA (TOTP) & Khóa đăng nhập theo tài khoản độc lập IP
+
+**Phạm vi đã duyệt:** tiếp tục theo chỉ dẫn tự động thực hiện phần còn lại ("cứ ghi kế hoạch cho tôi sau đó thực hiện"). Đã gửi bảng kế hoạch và triển khai song song Backend + Migration (Helium) và Frontend (Hydrogen), **1 Prisma migration**. **Đã viết code và agent đã kiểm tra local toàn bộ (`typecheck`, `build`, 80 unit backend, 17 unit frontend, 2 integration PostgreSQL, 1 E2E thật); chưa commit/push/deploy.**
+
+**Các thay đổi chính:**
+- **Database (`20261220000000_add_user_lockout_and_totp`):** thêm `failedLoginAttempts` (CHECK >= 0), `lockedUntil`, `totpSecretEncrypted`, `totpPendingSecretEncrypted`, `totpEnabledAt`, `totpLastUsedStep`, `totpBackupCodeHashes` trên `users`.
+- **Backend (`AuthModule`):**
+  - `totp.util.ts`: TOTP chuẩn RFC 6238 thuần `node:crypto` (Base32, HMAC-SHA1, cửa sổ `[-1, 0, +1]`, `timingSafeEqual`, chống replay qua `totpLastUsedStep`), mã hóa bí mật tại DB bằng AES-256-GCM (khóa dẫn xuất HKDF-SHA256 từ `SESSION_SECRET`), 8 mã dự phòng 1 lần lưu băm SHA-256.
+  - Khóa tài khoản độc lập IP: sai mật khẩu 5 lần liên tiếp khóa 15 phút dù đổi IP; reset bộ đếm khi đăng nhập thành công hoặc đặt lại mật khẩu.
+  - Đăng nhập 2 bước cho Admin bật 2FA: `POST /api/v1/auth/login` chỉ cấp phiên tạm `pendingTotpUserId` (5 phút, không truy cập được `/admin/*`) và trả `{ requiresTotp: true }`; `POST /api/v1/auth/login/totp` xác minh mã 6 số hoặc mã dự phòng 1 lần rồi mới cấp phiên Admin chính thức.
+  - API quản lý 2FA (`GET/POST /api/v1/admin/security/totp`, `/setup`, `/enable`, `/disable`).
+- **Frontend:**
+  - `AuthPage.tsx`: tự chuyển sang bước `"Xác thực 2 bước"` khi đăng nhập Admin đã bật 2FA.
+  - `AdminTotpCard.tsx` gắn trong `/admin/settings`: hiển thị trạng thái 2FA, số mã dự phòng còn lại, quy trình bật 2FA (hiển thị khóa thủ công + `otpauth://` + 8 mã dự phòng 1 lần) và hộp thoại tắt 2FA yêu cầu mật khẩu + mã xác thực.
+
+| File | Thay đổi |
+|---|---|
+| `apps/backend/prisma/schema.prisma`, `prisma/migrations/20261220000000_add_user_lockout_and_totp/migration.sql` (mới) | Thêm cột khóa đăng nhập & TOTP mã hóa trên `users`. |
+| `apps/backend/src/modules/auth/totp.util.ts` (mới), `totp.util.spec.ts` (mới), `dto/totp.dto.ts` (mới), `session.types.ts`, `auth.service.ts`, `auth.controller.ts`, `admin-security.service.ts` (mới), `admin-security.controller.ts` (mới), `auth.module.ts` | Triển khai TOTP RFC 6238, khóa tài khoản độc lập IP, luồng login 2 bước và API `/admin/security/totp/*`. |
+| `apps/backend/test/admin-security-2fa.integration.spec.ts` (mới) | 2 ca integration test PostgreSQL thật (khóa đa IP + toàn bộ vòng đời 2FA/chống replay/mã dự phòng). |
+| `apps/frontend/src/features/auth/api/auth.api.ts`, `pages/AuthPage.tsx`, `pages/AuthPage.test.tsx` | Luồng đăng nhập 2 bước TOTP + unit test. |
+| `apps/frontend/src/features/admin/settings/api/admin-security.api.ts` (mới), `components/AdminTotpCard.tsx` (mới), `components/AdminTotpCard.test.tsx` (mới), `pages/SettingsPage.tsx`, `pages/SettingsPage.test.tsx` | Thẻ quản lý 2FA trên `/admin/settings` + unit test. |
+| `apps/frontend/e2e/admin-2fa.spec.ts` (mới) | Playwright E2E bật 2FA → đăng xuất → đăng nhập lại bằng mã dự phòng → tắt 2FA. |
+| `progress.md` | Ghi nhận kết quả `M3.17`. |
+
+**Kiểm tra:**
+- **Typecheck & Build:** `./tools/npm.ps1 run typecheck` **0 lỗi**; `./tools/npm.ps1 run build` đạt (frontend 1153 module).
+- **Backend Unit & Integration PostgreSQL:** `80/80` unit (`totp.util.spec.ts` 6/6); `admin-security-2fa.integration.spec.ts` đạt **2/2**.
+- **Frontend Unit:** `AuthPage.test.tsx` (3/3), `AdminTotpCard.test.tsx` (3/3), `SettingsPage.test.tsx` (11/11) — **17/17 đạt**.
+- **Playwright E2E thật (`admin-2fa.spec.ts`):** đạt **1/1** (4,1s).
+
+## Ngày 20/12/2026 — M4.10.1.2 & M4.10.2.2: Email thông báo khách hàng, cảnh báo email lỗi trên Dashboard & phí giao hàng động trên `/shipping`
+
+**Phạm vi đã duyệt:** tiếp tục theo chỉ dẫn tự động thực hiện phần còn lại ("cứ ghi kế hoạch cho tôi sau đó thực hiện"). Triển khai song song Backend (Helium) + Frontend (Hydrogen), **0 migration DB**. **Đã viết code và agent đã kiểm tra local (`typecheck`, `build`, 74 unit backend, 36 integration PostgreSQL, 18 unit frontend); chưa commit/push/deploy.**
+
+**Các thay đổi chính:**
+- **Backend (0 migration):**
+  - `OrderNotificationsService`: bổ sung 5 sự kiện email khách hàng (`order.created.customer`, `order.confirmed.customer`, `order.shipped.customer`, `order.delivered.customer`, `order.cancelled.customer`), bổ sung `trackingNumber` vào `ORDER_SELECT`, thêm `enqueueCustomerEvent` + `dispatchCustomerEvent`, và thu hẹp điều kiện kiểm tra tài khoản admin còn hoạt động trong `processDue` chỉ áp dụng cho sự kiện `.shop`.
+  - Gắn `enqueueCustomerEvent` (trong transaction) và `dispatchCustomerEvent` (sau commit, chỉ khi không phải replay và đơn có `customerEmail`) vào `OrderCreationService`, `AdminInstagramOrderService`, `AdminOrderTransitionsService` và `OrderTransitionRunnerService`.
+  - `AdminDashboardService`: bổ sung trường `attention.failedEmailDeliveriesCount` đếm bản ghi `NotificationDelivery` đã `FAILED` và hết lượt retry (`nextAttemptAt: null`).
+- **Frontend:**
+  - `dashboard.api.ts` + `AdminPage.tsx`: hiển thị cảnh báo `warning` trên Dashboard khi `failedEmailDeliveriesCount > 0`.
+  - `PolicyPage.tsx`: gọi `GET /shop-settings/public` trên `/shipping` để hiển thị phí giao hàng thực tế (`shippingFeeVnd`) thay vì con số cứng, có fallback văn bản khi lỗi mạng.
+
+| File | Thay đổi |
+|---|---|
+| `apps/backend/src/modules/orders/order-notifications.service.ts`, `order-creation.service.ts`, `admin-instagram-order.service.ts`, `admin-order-transitions.service.ts`, `order-transition-runner.service.ts` | Enqueue & gửi 5 loại email khách hàng theo vòng đời đơn hàng (có mã vận đơn khi giao), chỉ kiểm tra admin active với email `.shop`. |
+| `apps/backend/src/modules/dashboard/admin-dashboard.service.ts` | Thêm `failedEmailDeliveriesCount` vào `attention` của Dashboard API. |
+| `apps/backend/src/modules/orders/order-creation.service.spec.ts`, `test/order-notifications.integration.spec.ts`, `test/admin-dashboard.integration.spec.ts` | Cập nhật unit test và bổ sung integration test PostgreSQL thật cho 5 email khách + cảnh báo email lỗi. |
+| `apps/frontend/src/features/admin/dashboard/api/dashboard.api.ts`, `pages/AdminPage.tsx`, `pages/AdminPage.test.tsx` | Hiển thị banner cảnh báo email lỗi trên Dashboard Admin + unit test. |
+| `apps/frontend/src/features/information/pages/PolicyPage.tsx`, `pages/PolicyPage.test.tsx` | Trang `/shipping` đọc phí giao hàng động từ `GET /shop-settings/public` + unit test. |
+| `progress.md` | Ghi nhận kết quả `M4.10.1.2 + M4.10.2.2`. |
+
+**Kiểm tra:**
+- **Typecheck & Build:** `./tools/npm.ps1 run typecheck` **0 lỗi**; `./tools/npm.ps1 run build` đạt (frontend 1151 module).
+- **Backend Unit & Integration PostgreSQL:** `74/74` unit; `order-notifications.integration.spec.ts` đạt **33/33**; `admin-dashboard.integration.spec.ts` đạt **3/3**.
+- **Frontend Unit:** `AdminPage.test.tsx` đạt **9/9**; `PolicyPage.test.tsx` đạt **9/9**.
+
+## Ngày 20/12/2026 — M4.8.1: Admin tạo đơn Instagram / bán trực tiếp từ Inbox
+
+**Phạm vi đã duyệt:** người dùng yêu cầu tiếp tục toàn bộ phần còn lại ("cứ ghi kế hoạch cho tôi sau đó thực hiện"). Đã gửi bảng kế hoạch `M4.8.1` và triển khai song song Backend (Helium) + Frontend (Hydrogen), **0 migration DB**. **Đã viết code, review độc lập và agent đã kiểm tra local toàn bộ (`typecheck`, `build`, 724 unit, 4 integration PostgreSQL, 1 E2E thật); chưa commit/push/deploy.**
+
+**Các thay đổi chính:**
+- **Backend (`POST /api/v1/admin/orders/instagram`, 0 migration):**
+  - `AdminInstagramOrderService` + `AdminCreateInstagramOrderDto`: xác thực `Idempotency-Key`, `@Roles('ADMIN')`, chuẩn hóa SĐT Việt Nam, từ chối `BANK_TRANSFER` (chờ `M4.6`), khóa `shop_settings` (`FOR SHARE`) và `variants` (`FOR UPDATE` tăng dần), tính giá & phí giao từ DB (`<= 1.000.000.000đ`), tạo đơn `source: 'INSTAGRAM'` kèm `OrderStatusHistory` (`actorType: 'ADMIN'`), `OrderNote` nội bộ tùy chọn, chỉ lưu `lookupTokenHash`, giữ kho nguyên tử qua `InventoryOperationsService.reserve` trong cùng transaction, và trả `lookupToken` 1 lần duy nhất (không lưu bản rõ vào `idempotency_records`).
+- **Frontend (`/admin/orders/new`):**
+  - Thêm nút **Tạo đơn Instagram** trên `/admin/orders` dẫn tới `AdminInstagramOrderCreatePage` + `InstagramOrderItemsPicker` (2 cột `7fr/5fr`): tìm sản phẩm đang bán còn hàng, chọn biến thể & số lượng (`1..min(available, 99)`, tối đa 50 dòng), nhập thông tin/địa chỉ khách + ghi chú nội bộ, khóa khi đang gửi/lỗi mạng (`Gửi lại` cùng `Idempotency-Key`, gồm cả HTTP `408`), chuyển thẳng tới `/admin/orders/:id` kèm banner và nút **Sao chép link gửi khách** (tự xóa `lookupToken` khỏi `history.state` khi đóng banner).
+
+| File | Thay đổi |
+|---|---|
+| `apps/backend/src/modules/orders/dto/admin-create-instagram-order.dto.ts` (mới), `admin-instagram-order.service.ts` (mới), `orders.module.ts`, `admin-orders.controller.ts` | API `POST /api/v1/admin/orders/instagram` giữ kho atomic, tính giá từ DB, idempotency và sinh `lookupToken` 1 lần. |
+| `apps/backend/test/admin-instagram-order.integration.spec.ts` (mới) | 4 ca integration test PostgreSQL thật (tạo đơn + giữ kho + dùng `lookupToken` tra cứu, rollback thiếu hàng/biến thể tắt, replay/409, chặn `400`/`401`/`403`). |
+| `apps/frontend/src/features/admin/orders/api/admin-orders.api.ts`, `components/InstagramOrderItemsPicker.tsx` (mới), `pages/AdminInstagramOrderCreatePage.tsx` (mới), `pages/AdminOrdersPage.tsx`, `pages/AdminOrderDetailPage.tsx`, `app/App.tsx` | Trang tạo đơn Instagram 2 cột, nút mở từ danh sách đơn, route `/admin/orders/new` và banner copy link gửi khách trên chi tiết đơn. |
+| `apps/frontend/src/features/admin/orders/pages/AdminInstagramOrderCreatePage.test.tsx` (mới), `e2e/admin-instagram-order.spec.ts` (mới) | 5 ca unit test + 1 ca Playwright E2E thật. |
+| `progress.md` | Ghi nhận kết quả `M4.8.1`. |
+
+**Kiểm tra (sau bản sửa review độc lập):**
+- **Review độc lập (Helium):** 0 Critical; đã xử lý toàn bộ 5 điểm Important (kẹp 99 chiếc/50 dòng, hiển thị lỗi biến thể không khả dụng vào `itemsError`, xóa `lookupToken` khỏi `history.state` khi đóng banner, đồng bộ độ dài validation với backend và coi HTTP `408` là chưa xác nhận).
+- **Typecheck & Build:** `./tools/npm.ps1 run typecheck` **0 lỗi**; `./tools/npm.ps1 run build` đạt (frontend 1151 module).
+- **Toàn bộ Unit test (`VITEST_MAX_WORKERS=2`):** đạt **724/724** (`10/10` tools, `74/74` backend, `48/48` file / `640/640` frontend).
+- **Backend Integration PostgreSQL (`admin-instagram-order.integration.spec.ts`):** đạt **4/4**.
+- **Playwright E2E thật (`admin-instagram-order.spec.ts`):** đạt **1/1** (3,3s).
+
+## Ngày 20/12/2026 — M4.9.1 & M4.9.2: Ghi nhận Giao thất bại (`DELIVERY_FAILED`) và Nhận hàng hoàn về shop (`RETURNED_TO_SHOP`)
+
+**Phạm vi đã duyệt:** người dùng yêu cầu tiếp tục Giai đoạn B ("gửi tôi bản kế hoạch xong tự làm luôn k cần đợi tôi duyệt"). Đã gửi bảng kế hoạch và triển khai song song Backend (Helium) + Frontend (Hydrogen) cho `M4.9.1 + M4.9.2` (**0 migration DB**). **Đã viết code, review độc lập và agent đã kiểm tra local toàn bộ (`typecheck`, `build`, 719 unit, 144 integration PostgreSQL, 7 E2E thật); chờ người dùng chạy thử/nghiệm thu; chưa commit/push/deploy.**
+
+**Các thay đổi chính:**
+- **Backend (0 migration):**
+  - `InventoryOperationsService.restock(tx, effectKey, lines, actor, reason)` trong `inventory-operations.service.ts`: cộng `onHand` nguyên tử dưới khóa dòng theo thứ tự `variantId` tăng dần (`onHand + quantity <= 1.000.000`), giữ nguyên `reserved`, lưu `InventoryMovement` (`source: 'ADMIN_ADJUSTMENT'`, `delta: +quantity`, chống lặp theo `effectKey`).
+  - `POST /api/v1/admin/orders/:id/delivery-failure` (`SHIPPED → DELIVERY_FAILED`): ghi lý do 3–500 ký tự vào `OrderStatusHistory`, **không thay đổi tồn kho** (`onHand`/`reserved`).
+  - `POST /api/v1/admin/orders/:id/return-receipt` (`DELIVERY_FAILED → RETURNED_TO_SHOP`): kiểm tra đủ mọi dòng hàng của đơn (không thiếu, không thừa, không trùng `variantId`), bất biến `0 <= restockableQuantity <= receivedQuantity <= orderedQuantity`, chỉ gọi `InventoryOperationsService.restock` trong cùng transaction cho các dòng có `restockableQuantity > 0` (`effectKey: "order:<orderId>:return-restock"`, lý do kho `"Nhận lại hàng hoàn đơn <mã đơn>"`).
+- **Frontend:**
+  - `OrderActions.tsx`: thêm nút **Giao thất bại** cho đơn `SHIPPED` (dùng `OrderInputAction`, cảnh báo rõ chưa cộng kho) và nút **Nhận hàng hoàn về shop** cho đơn `DELIVERY_FAILED`.
+  - `OrderReturnReceiptDialog.tsx` (mới, 276 dòng): nhập `Thực nhận` và `Bán lại được` cho từng SKU (tự kẹp `restockable <= received`), hiện tổng dự kiến cộng kho, lý do kiểm hàng 3–500 ký tự, đóng băng `expectedVersion` + `Idempotency-Key`, khóa nút khi gửi/lỗi mạng/xung đột, hỗ trợ `Gửi lại` và `Escape` tải lại.
+  - `AdminOrderDetailPage.tsx`: đưa `'DELIVERY_FAILED'` vào nhóm trạng thái còn thao tác và làm mới cả `inventoryKey` + `productsKey` sau khi xử lý đơn.
+
+| File | Thay đổi |
+|---|---|
+| `apps/backend/src/modules/inventory/inventory-operations.service.ts` | Thêm `restock(...)` nguyên tử, khóa theo `variantId`, kiểm soát trần `1.000.000`, ghi `InventoryMovement` (`delta > 0`). |
+| `apps/backend/src/modules/orders/dto/{admin-order-delivery-failure,admin-order-return-receipt}.dto.ts` (mới) | DTO kiểm tra lý do 3–500 ký tự và mảng `items` (`variantId`, `receivedQuantity`, `restockableQuantity`). |
+| `apps/backend/src/modules/orders/{admin-order-transitions.service,admin-orders.controller}.ts` | Thêm `failDelivery` (`POST :id/delivery-failure`) và `receiveReturn` (`POST :id/return-receipt`) có idempotency & khóa đơn. |
+| `apps/backend/test/order-delivery-return.integration.spec.ts` (mới) | 6 ca integration test PostgreSQL thật: giao thất bại không đổi kho, nhận hoàn 1 phần & 0 phần, từ chối vượt lượng/sai SKU (`400`), replay & xung đột (`409`), chặn non-admin (`401`/`403`). |
+| `apps/frontend/src/features/admin/orders/api/admin-orders.api.ts` | Thêm `ReturnReceiptItemInput`, `failDelivery` và `receiveReturn`. |
+| `apps/frontend/src/features/admin/orders/components/OrderReturnReceiptDialog.tsx` (mới) | Popup nhận hàng hoàn về shop với kiểm tra từng SKU, xem trước số cộng kho, khóa phiên bản & gửi lại. |
+| `apps/frontend/src/features/admin/orders/{components/OrderActions,pages/AdminOrderDetailPage,pages/AdminOrderDetailPage.test}.tsx` | Gắn nút `Giao thất bại` & `Nhận hàng hoàn về shop`, làm mới cache kho/sản phẩm và bổ sung 4 ca unit test mới (101/101 test). |
+| `apps/frontend/e2e/order-delivery-return.spec.ts` (mới) | E2E thật qua proxy + DB `_test`: `SHIPPED → DELIVERY_FAILED` (kho giữ nguyên) → `RETURNED_TO_SHOP` (cộng đúng 1/2 sản phẩm bán lại được và ghi `InventoryMovement`). |
+| `progress.md` | Ghi nhận kết quả triển khai, review độc lập và kiểm chứng `M4.9.1 + M4.9.2`. |
+
+**Data flow:** Chủ shop bấm **Giao thất bại** (`POST /admin/orders/:id/delivery-failure`) → `OrderTransitionRunner` khóa đơn, ghi `OrderStatusHistory` và đổi sang `DELIVERY_FAILED` (kho không đổi) → khi nhận kiện hoàn, bấm **Nhận hàng hoàn về shop** nhập `Thực nhận` / `Bán lại được` và lý do (`POST /admin/orders/:id/return-receipt`) → backend kiểm tra khớp từng SKU rồi gọi `InventoryOperationsService.restock` trong cùng transaction cộng đúng phần bán lại được → FE tải lại đơn và làm mới cache `admin-orders`, `inventory`, `products`.
+
+**Kiểm tra (lượt mới sau bản sửa review cuối):**
+- **Review độc lập (Helium):** 0 lỗi nghiệp vụ/đồng thời ở backend và dialog; đã bắt và sửa 2 lỗi E2E (nhãn `'Đã trả về cửa hàng'` và truy vấn `effectKey` của `InventoryMovement`), đồng thời tách ca E2E `M4.9` sang file riêng `order-delivery-return.spec.ts` để tránh đụng giới hạn đăng nhập liên tiếp của `admin-orders.spec.ts`.
+- **Typecheck & Build:** `./tools/npm.ps1 run typecheck` **0 lỗi**; `./tools/npm.ps1 run build` đạt (frontend 1149 module).
+- **Toàn bộ Unit test (`VITEST_MAX_WORKERS=2`):** `./tools/npm.ps1 test` đạt **719/719** (`10/10` tools, `74/74` backend, `47/47` file / `635/635` frontend).
+- **Backend Integration PostgreSQL (3 suite liên quan):** đạt **144/144** (`order-delivery-return` 6/6, `inventory-orders` 10/10, `admin-orders` 128/128).
+- **Playwright E2E thật qua proxy + DB `_test` riêng:** `admin-orders.spec.ts` đạt **6/6** và `order-delivery-return.spec.ts` đạt **1/1** (3,0s) → tổng **7/7 đạt**.
+- **Chưa chạy lại:** các spec integration/E2E ngoài phạm vi đơn hàng/kho, CI GitHub và deploy production.
+
+**Giới hạn:** Phần nghĩa vụ hoàn tiền cho đơn đã chuyển khoản trả trước sẽ nối thêm khi làm `M4.6` (`PaymentsModule`). Chưa commit/push.
+
+**Chạy thử:**
+1. Mở một đơn COD đang ở trạng thái **Đã bàn giao vận chuyển** (`SHIPPED`) tại `/admin/orders/:id` → bấm **Giao thất bại**, nhập lý do và xác nhận → kiểm tra bên **Tồn kho** số lượng chưa thay đổi.
+2. Trên chính đơn **Giao thất bại** đó, bấm **Nhận hàng hoàn về shop** → thử nhập `Bán lại được` nhỏ hơn `Thực nhận` (ví dụ giao 2, thực nhận 2, bán lại được 1), nhập lý do kiểm hàng và bấm **Xác nhận nhận hoàn** → đơn chuyển sang **Đã trả về cửa hàng**, lịch sử ghi rõ lý do, và bên **Tồn kho / Lịch sử** chỉ cộng đúng `+1` kèm lý do `"Nhận lại hàng hoàn đơn <mã đơn>"`.
+
+**Dừng chờ người dùng chạy thử; chưa bắt đầu `M4.6`.**
+
+## Ngày 19/12/2026 — AD.10.2 & AD.11.1–AD.11.3: Hoàn thiện Design System Admin & Nâng cấp toàn bộ luồng vận hành hằng ngày (Sản phẩm, Tồn kho, Danh mục, Tổng quan, Đơn hàng, Cài đặt)
+
+**Phạm vi đã duyệt:** người dùng duyệt làm trọn 4 phần còn lại của Giai đoạn A (`AD.10.2`, `AD.11.1`, `AD.11.2`, `AD.11.3` — "luôn .3 đi rồi làm luôn 1 phần") theo mô hình Lead điều phối subagent (Đợt 1 Backend + Shared DS & Đợt 3 Review trên Helium; Đợt 2 triển khai song song 4 luồng Frontend trên Hydrogen). **Không đổi Prisma schema, không có migration mới. Đã viết code, review độc lập và agent đã kiểm tra local toàn bộ (`typecheck`, `build`, 716 unit, 150 integration PostgreSQL, 36 E2E thật); chờ người dùng chạy thử/nghiệm thu; chưa commit/push/deploy.**
+
+**Các thay đổi chính:**
+- **AD.10.2 — Chuẩn hóa Form, Dialog, Loading Skeleton, Error/Empty/Alert đóng được & thuật ngữ:**
+  - Tạo 3 component dùng chung: `AdminLoadingState` (Skeleton `table`/`cards`/`detail` giữ `role="status"`), `AdminErrorState` (Alert kèm nút `Tải lại` có `RefreshIcon`, xếp gọn trên mobile 390px), `AdminEmptyState`.
+  - Chuẩn hóa `<DialogActions>` (Hủy trái / Lưu phải) cho `AdjustmentDialog`, `MovementHistory`, `CategoryForm`; sửa nút xác nhận bỏ thay đổi ở `SettingsForm` thành `"Xóa và tải cấu hình mới"` (`color="error"`); thêm `onClose` cho Alert thành công; khóa ô `OrderNotes` lúc `pending`; thêm `noValidate`, chuyển giá sản phẩm sang `inputMode="numeric"`, đổi `ProductCreateForm` sang bố cục `7fr/5fr`; nút tải ảnh `ProductImagesManager` dùng chuẩn MUI `<Button>` và `ProductImageTile` bo góc có viền + `StatusBadge` `"Ảnh chính"`; căn giữa `Pagination` ở `InventoryPage`/`MovementHistory`.
+- **AD.11.1 — Nâng cấp luồng Sản phẩm:**
+  - `ProductCreatePage` tạo xong chuyển thẳng tới `/admin/products/:id` kèm banner mời tải ảnh & xuất bản; `ProductImagesManager` hỗ trợ chọn tải **nhiều ảnh một lúc (`multiple`)** tuần tự an toàn trong giới hạn 8 ảnh (báo rõ số ảnh đã tải nếu gặp lỗi giữa chừng).
+  - `ProductStatusPanel` thêm nút **Xem trên cửa hàng** (`/products/:slug`) và **Copy link chia sẻ** (`/api/v1/share/products/:slug`) khi sản phẩm đang bán.
+  - Sửa lỗi P0 ở `ProductsList`: cột `Tồn khả dụng` chỉ cộng `variant.available` của các biến thể `active: true`.
+- **AD.11.2 — Nâng cấp Tồn kho, Danh mục & Tổng quan (FE + BE nhẹ, 0 migration):**
+  - Backend: `InventoryService.list` thêm filter `stockState` (`out`/`low`/`reserved`) chạy trong PostgreSQL + trả thêm `productId`, `productStatus`, `variantActive`; `CategoriesService.listAdmin` trả thêm `productCount`; `AdminDashboardService.overview` trả tách `deliveredGoodsRevenueVnd` & `deliveredShippingFeeVnd` và lọc `recentOrders` chỉ lấy đơn đang mở (`IN_PROGRESS_STATUSES`).
+  - Frontend: `InventoryPage` hiện banner + nút **Xem tất cả tồn kho** khi lọc `?variantId=...`, thêm dải lọc `Tất cả / Hết hàng / Sắp hết / Đang giữ` (lưu URL), gắn link tên sản phẩm về `/admin/products/:productId`; `CategoriesPage` hiện cột số sản phẩm bấm sang `/admin/products?categoryId=...` và `CategoryEditDialog` cảnh báo khi tắt danh mục đang có sản phẩm; `AdminPage` hiện tách tiền hàng vs phí ship, sửa tiêu đề biểu đồ `Toàn bộ` và biến 4 `StatCard` thành thẻ bấm điều hướng thẳng tới danh sách lọc tương ứng.
+- **AD.11.3 — Nâng cấp Đơn hàng & Cài đặt (FE + BE nhẹ, 0 migration):**
+  - Backend: `AdminOrdersService.list` thêm lọc ngày giờ VN (`from`/`to`), lọc `hasCancelRequest=true` (khớp điều kiện `status: 'PACKING'` với badge đếm) và trả `statusCounts`; `AdminOrdersService.detail` trả thêm `thumbnailUrl` ảnh bìa cho từng sản phẩm trong đơn.
+  - Frontend: `AdminOrdersPage` hiện số lượng trên từng tab trạng thái, nút lọc **`Khách xin hủy`** và bộ lọc `Từ ngày`/`Đến ngày` lưu URL; `AdminOrderDetailPage` thêm nút **Sao chép mã đơn**, **Sao chép thông tin giao hàng** (sẵn dán app ship), **In phiếu đóng gói** (`window.print()` kèm `@media print` gọn sạch) và ảnh thumbnail `44×56` cạnh từng dòng hàng; `SettingsForm` thêm dropdown chọn ngân hàng Việt Nam tự điền BIN + tên ngân hàng và thông báo rõ trạng thái VietQR hiện tại.
+
+| Nhóm file | Thay đổi chính |
+|---|---|
+| `apps/backend/src/modules/{inventory/dto/inventory.dto,inventory/inventory.service,categories/categories.service,dashboard/admin-dashboard.service,orders/dto/admin-orders-query.dto,orders/admin-orders.service}.ts` | Mở rộng query/response additive (0 migration): `stockState`/`productId`, `productCount`, `deliveredGoodsRevenueVnd`/`deliveredShippingFeeVnd` + đơn đang mở, `from`/`to`/`hasCancelRequest`/`statusCounts` + `thumbnailUrl`. |
+| `apps/backend/test/{admin-dashboard,catalog,admin-orders}.integration.spec.ts` | Bổ sung kiểm thử PostgreSQL thật cho toàn bộ trường/filter mới. |
+| `apps/frontend/src/features/admin/shared/components/{AdminLoadingState,AdminErrorState,AdminEmptyState}.tsx` (mới) | Bộ trạng thái Loading Skeleton, Error retry (xếp gọn mobile), Empty dùng chung. |
+| `apps/frontend/src/features/admin/{inventory,categories,dashboard,orders}/api/*.ts` | Cập nhật kiểu & query tương thích ngược cho các trường mới. |
+| `apps/frontend/src/features/admin/products/**`, `inventory/**`, `categories/**`, `dashboard/**`, `AdminPage.tsx`, `orders/**`, `settings/**` | Áp dụng toàn bộ `AD.10.2` + `AD.11.1` + `AD.11.2` + `AD.11.3` kèm unit test tương ứng. |
+| `apps/frontend/e2e/{products,catalog,admin-orders,settings}.spec.ts` | Cập nhật E2E theo redirect sau tạo sản phẩm, tab có số lượng và nút xóa lọc/cấu hình. |
+| `progress.md` | Ghi nhận kết quả triển khai, review độc lập và kiểm chứng. |
+
+**Data flow:**
+- *Sản phẩm:* tạo nháp `POST /admin/products` → chuyển thẳng `/admin/products/:id` → chọn nhiều ảnh gọi tuần tự `POST /admin/uploads/images` + `PUT /admin/products/:id/images` → xuất bản → mở `/products/:slug` hoặc copy `/api/v1/share/products/:slug`.
+- *Tồn kho / Danh mục / Tổng quan / Đơn hàng:* bộ lọc URL (`stockState`, `variantId`, `from`, `to`, `hasCancelRequest`) → API đọc PostgreSQL trả kèm `productId`/`productCount`/`statusCounts`/`thumbnailUrl` và tách doanh thu tiền hàng vs phí ship → FE hiển thị đồng nhất qua bộ `AdminLoadingState`/`AdminErrorState`/`AdminEmptyState` và hỗ trợ copy/in phiếu trực tiếp trên trình duyệt.
+
+**Kiểm tra (lượt mới sau bản sửa review cuối):**
+- **Review độc lập (Helium):** đã bắt và xử lý 1 lỗi Critical (`e2e/catalog.spec.ts` redirect sau tạo sản phẩm), 1 Important (đồng bộ điều kiện `status: 'PACKING'` giữa `hasCancelRequest=true` và badge `pendingCancelRequests`), và 2 Minor (báo số ảnh đã tải khi lỗi giữa chừng ở `ProductImagesManager`, xếp gọn nút `Tải lại` trên mobile 390px ở `AdminErrorState`).
+- **Typecheck & Build:** `./tools/npm.ps1 run typecheck` **0 lỗi**; `./tools/npm.ps1 run build` đạt (frontend 1148 module).
+- **Toàn bộ Unit test (`VITEST_MAX_WORKERS=2`):** `./tools/npm.ps1 test` đạt **716/716** (`10/10` tools, `74/74` backend, `47/47` file / `632/632` frontend).
+- **Backend Integration PostgreSQL (4 suite liên quan):** đạt **150/150** (`admin-orders` 128/128, `catalog` 14/14, `product-initial-stock` 5/5, `admin-dashboard` 3/3).
+- **Playwright E2E thật qua proxy + DB `_test` riêng (10 spec Admin & Catalog):** đạt **36/36** (`products` 6, `product-images` 2, `product-status` 2, `categories` 4, `catalog` 1, `admin-orders` 6, `inventory-adjust` 6, `inventory-history` 3, `inventory` 3, `settings` 3).
+- **Chưa chạy lại:** các spec integration/E2E ngoài phạm vi Admin, CI GitHub và deploy production.
+
+**Giới hạn:** Chưa commit/push. Các mốc nghiệp vụ mở bán thật ở Giai đoạn B (`M4.9`, `M4.6–M4.7`, `M4.8.1`, `M3.17`, `R4`, `M4.10`) vẫn giữ nguyên lộ trình tiếp theo.
+
+**Chạy thử:**
+1. Khởi động lại cả backend và frontend local (`dev:backend` và `dev:frontend`) rồi mở `http://localhost:5173/admin`.
+2. **Tổng quan:** xem doanh thu tách tiền hàng + phí ship, chuyển sang `Toàn bộ` xem ghi chú biểu đồ 30 ngày, thử bấm thẳng vào các thẻ KPI để nhảy sang Đơn hàng/Tồn kho đã lọc sẵn.
+3. **Sản phẩm:** tạo 1 sản phẩm mới → thấy chuyển thẳng sang trang sửa → chọn **nhiều ảnh cùng lúc** tải lên → Lưu ảnh → Xuất bản → thử bấm **Xem trên cửa hàng** & **Copy link chia sẻ**.
+4. **Danh mục & Tồn kho:** vào Danh mục xem cột số sản phẩm (bấm sang lọc sản phẩm) và thử bỏ chọn 1 danh mục có sản phẩm để thấy cảnh báo đỏ; sang Tồn kho bấm lọc `Hết hàng / Sắp hết / Đang giữ`, bấm tên sản phẩm quay lại sửa, và thử vào từ nút `Điều chỉnh kho` để thấy nút **Xem tất cả tồn kho**.
+5. **Đơn hàng & Cài đặt:** vào Đơn hàng xem số lượng trên từng tab, thử lọc `Khách xin hủy` + `Từ ngày / Đến ngày`; mở chi tiết đơn thấy ảnh thumbnail, thử bấm **Sao chép thông tin giao hàng** và **In phiếu đóng gói**; sang Cài đặt thử chọn ngân hàng từ dropdown (tự điền mã BIN + tên ngân hàng).
+
+**Dừng chờ người dùng chạy thử; chưa bắt đầu Giai đoạn B.**
+
+## Ngày 19/12/2026 — AD.10.1: Chuẩn hóa Design System cốt lõi cho Admin (Token, Badge dùng chung, Header chuẩn, Focus/Touch-target & 404 Admin)
+
+**Phạm vi đã duyệt:** người dùng duyệt kế hoạch `AD.10.1` ("oke chạy đi") theo mô hình Lead điều phối subagent (Đợt 1 nền tảng + Đợt 3 review trên Helium, Đợt 2 áp dụng song song 3 luồng trên Hydrogen). Chỉ thay đổi tầng trình bày Frontend, không đổi API hay DB. **Đã viết code, review độc lập và agent đã kiểm tra local toàn bộ (`typecheck`, `build`, 697 unit, 33 E2E Admin thật); chờ người dùng chạy thử/nghiệm thu; chưa commit/push/deploy.**
+
+**Các thay đổi chính:**
+- **Token, bo góc, focus & vùng chạm mobile (`adminTheme.ts`, `AdminLayout.tsx`):**
+  - Bổ sung token viền (`primaryBorder`, `successBorder`, `warningBorder`, `errorBorder`, `infoBorder`), `chartSecondary`, `chartHoverTint`, `secondary`, `cardShadow`, thang bo góc `adminRadius` (`xs..xl`), định nghĩa đủ `main`/`light`/`dark` cho palette ngữ nghĩa, hạ `shape.borderRadius` từ `10` về `8` (hết lỗi phóng đại `20px`), chuẩn hóa default `MuiDialogTitle`/`MuiDialogActions`/`MuiTab`, nâng nút lên `minHeight: 44px` ở mobile (`< 600px`).
+  - Phạm vi hóa viền `:focus-visible` màu teal (`#2F5D62`) trong `AdminLayout` (không còn bị `#111` cửa hàng đè), sửa `borderRadius: '2px'` cho thanh active sidebar và đồng bộ chữ mobile `"Đang đăng xuất…"`.
+- **Bộ component dùng chung (`features/admin/shared/components/`):**
+  - `StatusBadge.tsx` (mới): chuẩn hóa `StatusBadge`, `ProductStatusChip` (`Đang bán` / `Nháp` / `Đã ẩn`), `CancelRequestBadge` và `StockBadge` (`tabular-nums`).
+  - `AdminPageHeader.tsx` (mới): header thống nhất (`h1` `variant="h3"`, mô tả phụ, nút `Về danh sách`, cụm nút hành động) áp dụng cho toàn bộ 9 trang Admin.
+  - `AdminNotFoundPage.tsx` (mới) + `App.tsx`: trang 404 riêng cho `/admin/*` với nút `"Về tổng quan"` (`/admin`) thay vì đẩy sang `/shop`.
+- **Áp dụng đồng bộ toàn khu Admin:**
+  - Tổng quan & Đơn hàng: `AdminPage` dùng lại `OrderStatusChip`, `CancelRequestBadge`, `StockBadge`, `AdminPageHeader`; `OrderStatusChip` & `OrdersListContent` bỏ toàn bộ hex hardcode; `RevenueChart` bật focus bàn phím rõ + `onBlur` + `adminRadius.sm`; `AdminOrderDetailPage` lên `h1` `variant="h3"` nhất quán.
+  - Sản phẩm & Danh mục: `ProductsList` & `ProductStatusPanel` dùng chung `ProductStatusChip` (`Đang bán`), `StockBadge` và token màu `adminPalette`; `CategoriesPage` & `ProductsFilterBar` bỏ hex hardcode, vùng chạm mobile `44px`.
+  - Tồn kho & Cài đặt: `InventoryPage` đồng bộ tiêu đề & `<title>` thành **`Tồn kho`** khớp sidebar, dùng `StockBadge` và `adminRadius.sm`; `MovementHistory` bỏ `square`, thêm `elevation={0}` (hết bóng đổ lệch) và dùng màu `adminPalette`; `AdjustmentDialog` dùng `adminRadius.sm` và vùng chạm mobile `44px` cho chip lý do.
+  - Sửa sau review độc lập: bỏ `mb: 3` dư trong `AdminPageHeader` (chuyển root `ProductCreatePage`/`ProductEditPage` sang `<Stack spacing={3}>`) để không bị khoảng trống kép `48px` trên các trang dùng `Stack`.
+
+| File | Thay đổi |
+|---|---|
+| `apps/frontend/src/theme/adminTheme.ts`, `layouts/AdminLayout.tsx` | Token viền/màu/radius, `shape.borderRadius: 8`, mobile button `44px`, focus-visible màu teal trong Admin, đồng bộ `"Đang đăng xuất…"`. |
+| `apps/frontend/src/features/admin/shared/components/{StatusBadge,AdminPageHeader,AdminNotFoundPage}.tsx` (mới), `app/App.tsx`, `app/App.test.tsx` | Tạo 3 primitive dùng chung và gắn route 404 riêng cho `/admin/*` kèm test. |
+| `apps/frontend/src/features/admin/{AdminPage.tsx,dashboard/components/RevenueChart.tsx}` | Áp dụng `AdminPageHeader`, `OrderStatusChip`, `CancelRequestBadge`, `StockBadge`, bỏ hex, bật focus bàn phím + `onBlur`. |
+| `apps/frontend/src/features/admin/orders/{components/OrderStatusChip,components/OrdersListContent,pages/AdminOrdersPage,pages/AdminOrderDetailPage}.tsx` | Dùng `StatusBadge`/`CancelRequestBadge` và `AdminPageHeader` (`h3`). |
+| `apps/frontend/src/features/admin/products/{pages/ProductsPage,pages/ProductCreatePage,pages/ProductEditPage,components/ProductsFilterBar,components/ProductsList,components/ProductStatusPanel}.tsx`, `ProductStatusPanel.test.tsx`, `categories/pages/CategoriesPage.tsx` | Áp dụng `AdminPageHeader`, `ProductStatusChip` (`Đang bán`), `StockBadge`, `StatusBadge`, bỏ hex và màu MUI thô. |
+| `apps/frontend/src/features/admin/inventory/{pages/InventoryPage,pages/InventoryPage.test,components/MovementHistory,components/AdjustmentDialog}.tsx`, `settings/pages/SettingsPage.tsx` | Đổi tiêu đề sang `Tồn kho`, dùng `AdminPageHeader`, `StockBadge`, sửa mặt phẳng `MovementHistory`, `adminRadius.sm` và mobile `44px`. |
+| `progress.md` | Ghi nhận kết quả triển khai, review độc lập và kiểm chứng `AD.10.1`. |
+
+**Data flow:** Thay đổi thuần tầng trình bày (Frontend), không sửa API hay DB: dữ liệu từ query cache hiện có đi qua `adminTheme` + `AdminPageHeader` + bộ `StatusBadge`/`OrderStatusChip`/`ProductStatusChip`/`CancelRequestBadge`/`StockBadge` để hiển thị đồng bộ trên 9 trang Admin; đường dẫn sai dưới `/admin/*` đi vào `AdminNotFoundPage` ngay trong `AdminLayout`.
+
+**Kiểm tra (lượt mới sau bản sửa review cuối):**
+- **Review độc lập (Helium):** 0 Critical; đã xử lý góp ý quan trọng về khoảng trống kép `48px` dưới `AdminPageHeader` trong `<Stack spacing={3}>` và sửa `borderRadius: '2px'` ở `AdminLayout.tsx`.
+- **Typecheck & Build:** `./tools/npm.ps1 run typecheck` **0 lỗi**; `./tools/npm.ps1 run build` đạt (frontend 1145 module).
+- **Toàn bộ Unit test (`VITEST_MAX_WORKERS=2`):** `./tools/npm.ps1 test` đạt **696/697** trong lượt chạy chung (1 timeout tạm 1s ở `App.test.tsx:34` do CPU song song); chạy lại riêng `App.test.tsx` đạt **13/13** → tổng **697/697 test đạt** (`10/10` tools, `74/74` backend, `47/47` file / `613/613` frontend).
+- **Playwright E2E thật qua proxy + DB `_test` riêng:** 8 spec Admin (`admin-orders`, `categories`, `inventory-adjust`, `inventory-history`, `inventory`, `product-status`, `products`, `settings`) đạt **32/33** ở lượt chạy gộp (1 ca `inventory.spec.ts:132` gặp giới hạn đăng nhập liên tiếp trên cùng phiên); chạy lại riêng `inventory.spec.ts` đạt **3/3** → tổng **33/33 ca E2E Admin đạt**.
+- **Chưa chạy lại:** backend integration (không đổi backend trong `AD.10.1`), các spec E2E mua hàng khách, CI GitHub và deploy production.
+
+**Giới hạn:** Phần chuẩn hóa form/dialog/loading skeleton/alert đóng được và thuật ngữ tiếng Việt còn lại nằm ở `AD.10.2`. Chưa commit/push.
+
+**Chạy thử:**
+1. Mở lần lượt các trang `/admin`, `/admin/orders`, `/admin/orders/:id`, `/admin/products`, `/admin/products/new`, `/admin/products/:id`, `/admin/categories`, `/admin/inventory`, `/admin/settings` → kiểm tra tiêu đề khớp sidebar (`Tồn kho`), khoảng cách đều, chip trạng thái & tồn kho thống nhất (sản phẩm đang bán đều hiện `Đang bán` xanh).
+2. Mở `/admin/khong-ton-tai` → kiểm tra hiện trang 404 riêng của Admin kèm nút **Về tổng quan** (`/admin`).
+3. Trên `/admin`: bấm phím `Tab` đi qua các cột biểu đồ doanh thu → thấy viền focus màu xanh teal rõ ràng và tự bỏ chọn khi `Tab` ra ngoài.
+4. Trên `/admin/inventory`: bấm **Lịch sử** → khung lịch sử phẳng có viền đồng bộ (không còn bóng đổ), và trên màn hình `390px` các nút chạm rộng `44px`, không tràn ngang.
+
+**Dừng chờ người dùng chạy thử; chưa bắt đầu phần tiếp theo.**
+
 ## Ngày 18/12/2026 — AD.9.3: Làm lại popup Điều chỉnh tồn kho theo kiểu stepper `[ − ] SL [ + ]` & chọn nhanh lý do (kiểu Shopify/KiotViet)
 
 **Phạm vi đã duyệt:** người dùng duyệt kế hoạch `AD.9.3` ("oke thử đi") trên nhánh `feat/admin-redesign` (chỉ thay đổi Frontend, giữ nguyên backend, API và toàn bộ cơ chế khóa phiên bản/chống bấm lặp). **Đã viết code, review độc lập và agent đã kiểm tra local toàn bộ (`typecheck`, `build`, 696 unit, 13 E2E thật); chờ người dùng chạy thử/nghiệm thu; chưa commit/push/deploy.**
@@ -3262,251 +3540,4 @@ Admin mở Danh mục → `CategoriesPage` gọi `categoriesApi.list` qua client
 |---|---|
 | Test UI M3.1 trước implementation | 7/7 thất bại vì route chưa có, hiện 404; không phải lỗi import/missing module |
 | `./tools/npm.ps1 run typecheck` | Backend và frontend đạt |
-| `./tools/npm.ps1 test` | 39/39 đạt: 8 công cụ + 6 backend unit + 25 frontend unit/UI (gồm 7 M3.1) |
-| `./tools/npm.ps1 run build` | Backend/frontend đạt; Vite cảnh báo chunk 557.75 kB, gzip 174.57 kB, chưa tối ưu bundle trong phần này |
-| `./tools/npm.ps1 run test:integration` | 28/28 đạt trên PostgreSQL `_test` (16 auth + 12 catalog) |
-| `./tools/npm.ps1 run test:e2e -- categories.spec.ts` | 2/2 đạt: dữ liệu thật, refresh, trùng slug, active=false, mobile390/focus và chặn quyền ở UI/API |
-| `./tools/npm.ps1 run test:e2e -- auth.spec.ts` | 2/2 đạt: register/verify/login/refresh/reset/logout và mobile/focus, kiểm tra hồi quy App route |
-| Review độc lập `review_m3_1` | Chỉ đọc source/diff so với snapshot, không finding Critical/Important/Minor; không hành vi bị bỏ qua đánh giá |
-| Ảnh mobile E2E danh mục | Agent đã xem; form/list xếp dọc, slug dài wrap, không tràn ngang |
-
-Trong lượt chạy UI đầu sau implementation, assertion đếm POST chạy trước microtask của TanStack mutation (0 thay vì 1); sửa test dùng waitFor trước khi đếm, không đổi code để che lỗi. Lượt cuối toàn suite đạt. Cảnh báo `pg` concurrent query và NO_COLOR/FORCE_COLOR hiện có không làm test thất bại; không nâng dependency để xử lý trong phần này. Diff/đường dẫn tài liệu được rà trước bàn giao.
-
-### Chạy thử và điểm dừng
-
-Xem [hướng dẫn M3.1](docs/local-trial-m3.md). Chạy `./tools/npm.ps1 run dev:backend` và `./tools/npm.ps1 run dev:frontend` ở hai terminal, mở http://127.0.0.1:5173/admin/categories bằng tài khoản ADMIN. Tạo Áo thun / ao-thun → thấy trong list sau refresh; tạo lại cùng slug → báo lỗi và giữ form. Không tự tạo admin hoặc cung cấp mật khẩu mặc định.
-
-**Dừng tại M3.1 để người dùng thử và phản hồi.** M3.2 dự kiến sửa/bật/tắt danh mục cũ, cần kế hoạch riêng được duyệt. Chưa chạy toàn bộ catalog E2E vì UI các phần sau chưa có; không skip ca đó để gọi toàn M3 hoàn thành. Chưa xác nhận CI GitHub, chưa deploy và chưa commit/push.
-
-## Quyết định thực hiện
-
-- Workspace hiện trống và chưa là repo: khởi tạo repo riêng tại thư mục người dùng chỉ định, dùng nhánh feature; không tạo worktree bên trong một repo chưa tồn tại hoặc sửa dự án khác.
-- Kế hoạch được lưu ở `docs/plan.md`, đặc tả nghiệp vụ ở `docs/business-rules.md`, theo vị trí người dùng yêu cầu.
-- Không đổi Node toàn máy, không tự mua dịch vụ; engine incompatibility phải được xử lý tường minh.
-- Review M1 đã phát hiện và bổ sung: tiền đến sau hủy trước deadline; nghĩa vụ tiền khi nhận giao thất bại; Returns suy ra needsResolution để không gọi vòng Orders→Returns. Định nghĩa ngân sách hoàn không cộng PROCESSING hai lần; adapter Mail tối thiểu chuyển về M2 vì auth cần dùng.
-- Metadata npm kiểm tra: React 19.3.1, Router 8.5.0 cần Node >=22.22; Nest 12.2.0; MUI 9.5.0; Vite 8.3.5; Prisma stable 7.10.1 (latest là 8 RC, không chọn). Node 24.22.1 đã tải vào `.local`, kiểm SHA256 từ nodejs.org, không thay hệ thống.
-- Docker Desktop được khởi động nền; daemon trả phiên bản 28.4.0. Chưa có PostgreSQL/test ứng dụng chạy ở thời điểm ghi này.
-
-## Kiểm tra
-
-### M3.0.3 — sửa lỗi và tổ chức frontend — 27/10/2026 (agent đã kiểm tra; chờ người dùng thử)
-
-- Người dùng yêu cầu triển khai các điểm review FE, xong mới lập kế hoạch tiếp tục M3. Phạm vi đã nêu trong chat: API client multipart/idempotency, vòng đời link token, tách router/page và format JSX; chưa triển khai màn hình M3 mới.
-- File chính: `shared/api/client.ts` + test; `features/auth/hooks/useLinkToken.ts` + test; `AuthPage.tsx`/`VerifyPage.tsx` + test để reset trạng thái của link cũ; `app/App.tsx`, mới `app/router/PrivateRoute.tsx`, `app/pages/NotFoundPage.tsx`, `features/catalog/pages/CatalogIntroPage.tsx`, `features/information/pages/PolicyPage.tsx`, `features/information/content/policies.ts`; format `layouts/StoreLayout.tsx`, `main.tsx`. Đường dẫn này tính từ `apps/frontend/src/`.
-- Thực hiện test trước sửa, rồi kiểm tra typecheck/build/unit/E2E auth, review độc lập và cập nhật lộ trình M3 chia nhỏ. Chỉ lập kế hoạch M3 tiếp theo, dừng để người dùng thử/duyệt; không tự code tiếp M3.
-- Đã quan sát 8 ca thất bại trước sửa: JSON/multipart thiếu Idempotency-Key, query bị mất khi xóa fragment, token cũ khi mở link mới/empty token, trạng thái verify/reset và kết quả in-flight của link cũ. Các ca hồi quy đã đạt sau sửa.
-- Review độc lập phát hiện P2 skip-link `#main-content` xóa token. Đã viết ca hồi quy và thấy thất bại (1 fail/4 pass của hook); sửa để chỉ xử lý fragment có tham số `token`, bảo toàn anchor nội trang. Case clear token kiểm tra link explicit `#token=`; thêm thao tác keyboard skip-link vào cả verify và reset trong E2E auth. Reviewer kiểm lại bản sửa, không còn P1/P2 được phát hiện trong phạm vi này.
-- Kết quả cuối: `npm run typecheck` và `npm run build` cả hai app đạt; `npm test` đạt **32 ca** (8 tools, 6 backend unit, 18 frontend unit/UI); `npm run test:e2e -- auth.spec.ts` đạt **2 ca** qua proxy/API/PostgreSQL, gồm keyboard skip-link và mobile. Backend integration 28 ca đã đạt ở M3.0.2, không chạy lại trong phần FE không sửa backend này. E2E catalog chưa đạt/chưa chạy lại vì UI M3 chưa có; không tuyên bố toàn bộ M3/CI đã đạt.
-- Một lượt root test bị timeout 15s ở ca Prisma config có sẵn (status null), các lượt chạy lại nguyên trạng đạt; không sửa test hoặc tăng timeout để che lỗi. Vite còn cảnh báo bundle khoảng 535 kB trước gzip, được ghi nhận cho tối ưu sau này; build vẫn đạt.
-
-#### File thực tế của M3.0.3
-
-Các đường dẫn source dưới đây tính từ `apps/frontend/src/`; đối chiếu snapshot trước phần FE để không nhận các thay đổi backend/M3 đã có là của lần này.
-
-| File | Thay đổi và mục đích |
-|---|---|
-| Sửa `shared/api/client.ts` | Thêm idempotencyKey, truyền FormData nguyên dạng, giữ JSON/CSRF/cookie và không tự retry mutation. |
-| Sửa `shared/api/client.test.ts` | Khóa hành vi JSON/header/multipart và các lỗi mạng đã có. |
-| Sửa `features/auth/hooks/useLinkToken.ts` | Nhận token mới ngay trên route đang mount, giữ query và anchor nội trang, bỏ token khỏi URL. |
-| Thêm `features/auth/hooks/useLinkToken.test.tsx` | Kiểm tra link mới, empty token, query, StrictMode và skip-link. |
-| Sửa `features/auth/pages/AuthPage.tsx` | Nội dung reset có key theo token, form/notice cũ không tồn tại sang link mới. |
-| Thêm `features/auth/pages/AuthPage.test.tsx` | Kiểm tra reset link mới sau khi link cũ đã thành công. |
-| Sửa `features/auth/pages/VerifyPage.tsx` | Nội dung verify có vòng đời theo token, tránh success/pending/result cũ chồng lên link mới. |
-| Thêm `features/auth/pages/VerifyPage.test.tsx` | Kiểm tra link mới và response của yêu cầu cũ đang chạy. |
-| Sửa `app/App.tsx` | Giữ khai báo route, dùng các page/guard đã tách, giữ URL hiện tại. |
-| Thêm `app/App.test.tsx` | Khóa redirect anonymous/CUSTOMER và truy cập ADMIN sau refactor. |
-| Thêm `app/router/PrivateRoute.tsx` | Tách kiểm tra phiên/role khỏi App; truyền user cho nội dung route. |
-| Thêm `app/pages/NotFoundPage.tsx` | Chuyển trang 404 hiện có ra file riêng. |
-| Thêm `features/catalog/pages/CatalogIntroPage.tsx` | Chuyển intro empty state hiện có ra khỏi router; chưa thêm catalog thật. |
-| Thêm `features/information/content/policies.ts` | Chuyển nội dung thông tin/chính sách hiện có ra file dữ liệu. |
-| Thêm `features/information/pages/PolicyPage.tsx` | Render trang thông tin bằng nội dung đã tách. |
-| Sửa `layouts/StoreLayout.tsx` | Format JSX, giữ layout/header/footer/skip-link. |
-| Sửa `main.tsx` | Format cây provider hiện có, không thêm lớp provider hoặc state mới. |
-
-Ngoài source: sửa `apps/frontend/e2e/auth.spec.ts` để kiểm tra keyboard skip-link trên verify/reset (bổ sung theo finding review); sửa `docs/architecture.md`, `docs/plan.md`, `docs/m3-implementation-plan.md` và `progress.md` để ghi cấu trúc, kết quả và kế hoạch M3 tiếp theo. Không sửa backend/schema/migration/dependency, không cài thêm thư viện, không commit/push.
-
-#### Data flow, key và chạy thử
-
-- Request: feature API → request lấy CSRF trước mutation → gửi JSON hoặc multipart với key do caller cung cấp → proxy `/api` → backend hiện có. Browser tự tạo multipart boundary; client không tự lặp mutation khi mất response.
-- Link: mở `#token=...` → hook giữ token trong memory và xóa riêng fragment khỏi URL → nội dung form/kết quả theo token; mở token mới làm mới nội dung. Skip-link `#main-content` giữ nguyên token và vẫn điều hướng nội trang.
-- Router: App chọn route → PrivateRoute đọc current-user query → redirect hoặc render page với user; backend tiếp tục kiểm tra quyền ở API.
-- Key: **multipart boundary** là thông tin browser tạo để phân tách file; **Idempotency-Key** do caller giữ để backend nhận biết một thao tác; **component key theo token** tách vòng đời form/kết quả; **PrivateRoute** chỉ kiểm soát điều hướng FE, không thay guard backend.
-- Tại root, dùng hai terminal `./tools/npm.ps1 run dev:backend` và `./tools/npm.ps1 run dev:frontend`, mở `http://127.0.0.1:5173`. Thử đăng nhập/tài khoản, các trang thông tin và 404; thử verify/reset local như [M2](docs/local-trial-m2.md), bấm skip-link bằng bàn phím vẫn tiếp tục được. Mở link token khác trên cùng trang phải có form/trạng thái mới. Multipart/idempotency được kiểm tra bằng unit; UI upload/kho M3 chưa có để thử thủ công.
-- Kế hoạch tiếp tục đã cập nhật ở [m3-implementation-plan.md](docs/m3-implementation-plan.md): **M3.1 chỉ xem và thêm danh mục admin**, file/API/data flow/test được nêu riêng, chưa được triển khai. Dừng để người dùng thử M3.0.3 và duyệt M3.1; nhánh vẫn `feat/catalog-inventory`.
-
-### M3.0.2 — refactor cấu trúc backend — 27/10/2026 (agent đã kiểm tra; chờ người dùng thử)
-
-- Người dùng duyệt gói sửa cấu trúc một lần sau rà soát toàn backend. Điều chỉnh đã chốt: giữ `UsersController` và `AdminAccessController` chung `users.controller.ts`, vẫn là hai class/guard riêng; không tạo `auth/admin-access.controller.ts`.
-- Phạm vi: tách controller khỏi module Categories/Products/Uploads/Inventory; chuyển Prisma trong Categories/Users sang service; DTO theo feature + DTO/transform dùng chung; decorator Auth riêng; chuyển Inventory ra `modules/inventory` và đồng bộ import. Giữ API, validation, quyền, transaction và nghiệp vụ.
-- Trình tự: (1) bổ sung kiểm tra HTTP cho category update/version/visibility/allowlist và quyền CUSTOMER, chạy baseline; (2) refactor file/import; (3) typecheck/build/unit/integration/E2E auth; (4) review độc lập, cập nhật kiến trúc + danh sách file/cách thử, dừng chờ người dùng.
-- Không sửa schema/migration/dependency hoặc frontend M3 đang dang dở; không tự commit/push. Các thay đổi M3/Prisma Studio/AGENTS có sẵn được giữ nguyên, không tính là do lần refactor này.
-- Kết quả: baseline 28/28 integration đạt trước refactor và 28/28 đạt sau refactor; backend typecheck/build đạt; 6/6 unit backend và 2/2 E2E auth đạt. E2E kiểm tra tài khoản thật qua proxy và mobile. Review độc lập đối chiếu snapshot 35 file source trước refactor không phát hiện P1/P2 do refactor; nhắc vị trí Inventory trong architecture đã được cập nhật.
-- Typecheck toàn repo: backend đạt; frontend còn TS2353 ở `apps/frontend/src/shared/api/client.test.ts:11` vì `idempotencyKey` chưa thuộc `RequestOptions`, tồn tại từ phần M3 trước. Không khẳng định toàn repo hoặc E2E catalog đã đạt.
-- Có cảnh báo deprecation `pg` trong test concurrent đã xuất hiện ở baseline; chưa đổi dependency/luồng nghiệp vụ để xử lý ngoài phạm vi cấu trúc.
-
-#### File thực tế của M3.0.2
-
-Đường dẫn source trong bảng tính từ `apps/backend/src/`. Đối chiếu snapshot riêng của phần này, không dựa vào toàn bộ working tree M3 chưa commit.
-
-| Thao tác/file | Ý nghĩa |
-|---|---|
-| Sửa `app.module.ts` | Đăng ký Inventory ở đường dẫn mới độc lập với Auth. |
-| Thêm `common/dto/request.dto.ts` | Giữ PageQuery/VersionDto dùng chung với đúng giới hạn/default cũ. |
-| Thêm `common/dto/transforms.ts` | Giữ trim/NFC/lowercase dùng chung cho DTO M3. |
-| Thêm `modules/auth/decorators/roles.decorator.ts` | Khai báo Roles và metadata key, không thực hiện kiểm tra quyền. |
-| Thêm `modules/auth/decorators/current-user.decorator.ts` | Lấy user đã được SessionGuard xác thực. |
-| Sửa `modules/auth/roles.guard.ts` | Chỉ kiểm tra role; dùng metadata key từ decorator. |
-| Sửa `modules/categories/categories.module.ts` | Chỉ đăng ký controller/service/dependency. |
-| Thêm `modules/categories/categories.controller.ts` | GET danh mục active công khai. |
-| Thêm `modules/categories/admin-categories.controller.ts` | Nhận các API admin danh mục, giữ guard và DTO. |
-| Thêm `modules/categories/categories.service.ts` | Giữ truy vấn, transaction/version và xử lý lỗi danh mục. |
-| Thêm `modules/categories/dto/category.dto.ts` | Chuyển DTO danh mục khỏi Products, giữ validation. |
-| Chuyển `modules/auth/inventory/inventory.module.ts` → `modules/inventory/inventory.module.ts` | Đăng ký Inventory độc lập, tách controller ra file riêng. |
-| Chuyển `modules/auth/inventory/inventory.service.ts` → `modules/inventory/inventory.service.ts` | Giữ nguyên xử lý kho, khóa/idempotency/ledger; sửa import. |
-| Thêm `modules/inventory/inventory.controller.ts` | Nhận API quản trị kho với guard và Idempotency-Key cũ. |
-| Thêm `modules/inventory/dto/inventory.dto.ts` | Chuyển query/adjustment DTO về Inventory. |
-| Sửa `modules/products/products.module.ts` | Chỉ đăng ký controller/service/dependency. |
-| Thêm `modules/products/products.controller.ts` | Nhận API catalog công khai. |
-| Thêm `modules/products/admin-products.controller.ts` | Nhận API quản trị sản phẩm/ảnh/trạng thái, giữ quyền. |
-| Thêm `modules/products/dto/product.dto.ts` | Giữ DTO của riêng Products, dùng PageQuery/VersionDto chung. |
-| Sửa `modules/products/products.service.ts` | Chỉ đổi import DTO; giữ nghiệp vụ. |
-| Bỏ `modules/products/catalog.dto.ts` | DTO đã chuyển về đúng feature/common, không giữ bản trùng. |
-| Sửa `modules/uploads/uploads.module.ts` | Chỉ đăng ký controller/service/dependency. |
-| Thêm `modules/uploads/admin-uploads.controller.ts` | Giữ API upload/đọc ảnh admin, giới hạn và guards. |
-| Thêm `modules/uploads/media.controller.ts` | Giữ API đọc ảnh đã được phép công khai. |
-| Sửa `modules/users/users.controller.ts` | Giữ UsersController/AdminAccessController chung file; cập nhật hồ sơ qua service. |
-| Sửa `modules/users/users.module.ts` | Đăng ký thêm UsersService. |
-| Thêm `modules/users/users.service.ts` | Thực hiện cập nhật hồ sơ với select/safeUser cũ. |
-| Thêm `modules/users/dto/profile.dto.ts` | Chuyển ProfileDto khỏi controller, giữ validation/Swagger. |
-
-Ngoài source: sửa `apps/backend/test/catalog.integration.spec.ts` (3 ca hồi quy category/quyền và cleanup đúng các tài khoản test tạo); sửa `docs/architecture.md` (cấu trúc hiện tại/ngoại lệ Users); sửa `progress.md` (kế hoạch, bằng chứng và hướng dẫn bàn giao). Không có khác biệt phạm vi ngoài điều chỉnh giữ hai controller Users/AdminAccess cùng file đã được người dùng chốt.
-
-#### Data flow và key quan trọng
-
-Khi gọi `POST /api/v1/admin/categories`, global CSRF/rate guard và SessionGuard/RolesGuard kiểm tra request; CategoryDto chuẩn hóa/validate input, AdminCategoriesController gọi CategoriesService để ghi PostgreSQL qua Prisma rồi trả category như trước. Khi sửa tên từ trang tài khoản M2, `PATCH /me` đi qua UsersController → UsersService với user ID từ phiên, cập nhật DB và trả safeUser để UI cập nhật.
-
-- Module: đăng ký các thành phần với Nest DI, không chứa hành động HTTP.
-- Controller: nhận route/input và gọi service; guard tiếp tục bảo vệ từng class/endpoint.
-- Service: chứa xử lý dữ liệu/nghiệp vụ; extraction không đổi transaction hoặc quyền.
-- DTO: kiểm tra input runtime; metadata class vẫn được import bằng giá trị ở controller để validation hoạt động.
-- Decorator: ghi metadata/lấy user; RolesGuard thực hiện kiểm tra dựa trên metadata đó.
-
-#### Chạy thử và điểm dừng
-
-1. Tại root, chạy `./tools/npm.ps1 run typecheck --workspace=@clothing/backend` và `./tools/npm.ps1 run build --workspace=@clothing/backend`: mong đợi mã kết thúc 0.
-2. Với Docker/PostgreSQL đang chạy, chạy `./tools/npm.ps1 run test:integration`: mong đợi 28 ca đạt, bao gồm CRUD/version/ẩn danh mục và các quyền admin. Test dùng DB `_test`, không phải dữ liệu local của người dùng.
-3. Chạy backend `./tools/npm.ps1 run dev:backend`; mở `http://127.0.0.1:3000/api/v1/health/ready` (status ok) và `/api/v1/categories` (JSON array chỉ danh mục active, có thể rỗng). Thử `/api/v1/admin/categories` trong cửa sổ ẩn danh chưa đăng nhập: mong đợi 401.
-4. Mở frontend bằng lệnh M2 trong README, thử đăng nhập/sửa tên/đăng xuất như cũ; không có màn hình quản lý M3 mới trong đợt refactor này.
-5. Đọc `modules/categories/categories.module.ts` → controller → service → DTO để thấy trách nhiệm đã tách; hai class Users/AdminAccess vẫn cùng file như người dùng yêu cầu.
-
-Điểm dừng: **chờ người dùng thử/xác nhận M3.0.2**, chưa triển khai tính năng/UI M3 kế tiếp, chưa commit/push. Nhánh vẫn là `feat/catalog-inventory`.
-
-### Review cách tổ chức frontend — 27/10/2026
-
-- Theo yêu cầu người dùng, chỉ review frontend và ghi kết quả; không sửa source, cài dependency, chạy migration hoặc tiếp tục M3. Đối chiếu quy tắc feature/page/component/API và quản lý state trong `docs/architecture.md` với code hiện tại.
-- Điểm tốt: auth chia pages/components/hooks/api; HTTP/CSRF/lỗi tập trung tại `shared/api/client.ts`; current user dùng TanStack Query; form giữ pending/error tại component; có layouts/theme riêng. Không cần thêm các tầng kiến trúc mới hoặc tách mọi component nhỏ.
-- Vấn đề ưu tiên: test M3 `shared/api/client.test.ts:11` dùng `idempotencyKey` chưa có trong `RequestOptions`; API client hiện stringify mọi body nên FormData bị gửi thành `{}` và không có header Idempotency-Key. Đây là phần M3 còn dang dở, không khẳng định luồng auth hiện tại bị lỗi bởi phát hiện này.
-- Điểm bảo trì: `app/App.tsx` vừa khai báo routes/kiểm tra truy cập vừa chứa CatalogIntro và nội dung chính sách; `AdminPage.tsx` khai báo endpoint HTTP ngay trong page; `AccountPage.tsx` gọi cập nhật hồ sơ qua authApi. Nên tách có giới hạn theo trách nhiệm khi được duyệt, không đánh giá file ngắn là bắt buộc phải có hook riêng. Nhiều JSX/handler gộp một dòng làm khó lần theo code.
-- Kiểm tra thực tế: `./tools/npm.ps1 run typecheck --workspace=@clothing/frontend` thất bại TS2353 tại `client.test.ts:11`; `./tools/npm.ps1 run test --workspace=@clothing/frontend`: 5/6 test đạt, 1 test multipart/idempotency thất bại (body `{}` thay vì FormData, thiếu header). Không chạy build vì typecheck đã chặn, không chạy integration/E2E trong lần review.
-- Data flow hiện tại của auth: AuthPage/AuthForm → auth.api.ts → shared/api/client.ts (CSRF/cookie) → backend; kết quả quay về query cache và giao diện. Không thêm key code mới. Điểm dừng: báo review, chờ yêu cầu và duyệt kế hoạch riêng trước khi sửa từng phần.
-
-### M3.0.1 — sửa import Prisma/Inventory — 26/10/2026
-
-- Người dùng đã duyệt phương án đồng bộ import theo thư mục hiện tại. Trạng thái: **agent đã sửa và kiểm tra; chờ người dùng chạy thử**, không tiếp tục tính năng M3.
-- Nguyên nhân xác nhận bằng typecheck thất bại: Prisma chuyển từ `src/prisma` vào `src/modules/prisma`, Inventory vào `src/modules/auth/inventory`, nhưng import tương đối còn trỏ đường dẫn cũ. Import PrismaClient trong chính PrismaService sai làm mất kiểu kế thừa, kéo theo lỗi `variant`, `$transaction`, `$connect`, `$disconnect`. Client đã generate có delegate `variant`.
-- Sửa import trong app/module/service/CLI, backend integration tests và frontend E2E fixtures; giữ nguyên vị trí thư mục và nghiệp vụ. Không sửa schema, generate lại client, cài dependency hoặc chạy migration trong phần này. Cập nhật vị trí module trong tài liệu kiến trúc.
-- Kết quả: typecheck/build riêng backend đạt; 6/6 unit backend, 25/25 PostgreSQL integration và 2/2 E2E auth đạt. E2E gồm luồng tài khoản qua proxy và mobile. `git diff --check` đạt ở lần rà soát mã nguồn.
-- Typecheck toàn repo: backend đạt, frontend vẫn thất bại ở `src/shared/api/client.test.ts:11` (TS2353: `idempotencyKey` chưa thuộc `RequestOptions`), là test M3 dang dở đã tồn tại trước bản sửa. Không sửa phần ngoài phạm vi đã duyệt; chưa chạy lại E2E catalog chưa có UI.
-- Chạy thử tại root: `./tools/npm.ps1 run typecheck --workspace=@clothing/backend` cần kết thúc mã 0; sau đó `./tools/npm.ps1 run dev:backend` và kiểm tra `http://127.0.0.1:3000/api/v1/health/ready`. Nếu VS Code còn hiển thị lỗi cũ sau khi CLI đạt, dùng `TypeScript: Restart TS Server`.
-- Key: import tương đối phụ thuộc vị trí file; PrismaClient là API được generate từ schema; PrismaService kế thừa client và được Nest cung cấp qua DI. Không thêm thuộc tính `variant` thủ công hay tắt kiểm tra TypeScript.
-- Chưa commit/push; nhánh vẫn là `feat/catalog-inventory`. Dừng chờ người dùng xác nhận phần sửa lỗi này.
-
-### Bổ sung danh sách file và data flow khi duyệt/bàn giao — 26/10/2026
-
-- Theo yêu cầu người dùng, cập nhật `AGENTS.md`: kế hoạch trước mỗi phần phải có đường dẫn từng file dự kiến thay đổi, nội dung/lý do ngắn và data flow trong 1–3 câu; vẫn dừng chờ duyệt trước code.
-- Mẫu bàn giao bổ sung file thực tế đã thay đổi và data flow sau triển khai. Giải thích bám thao tác, dữ liệu và tên file/hàm chính khi cần; không lặp định nghĩa module/service/controller đã biết. Giữ phần giải thích 3–5 key và điểm dừng chạy thử.
-- Chỉ sửa `AGENTS.md` và ghi tiến độ tại đây; giữ nguyên các thay đổi ứng dụng đang có. Không có key code mới, không triển khai M3 hoặc chạy migration.
-- Kiểm tra: đọc diff và `git diff --check -- AGENTS.md progress.md`; không chạy ứng dụng vì chỉ đổi tài liệu. Điểm dừng: bàn giao cập nhật quy tắc; chưa bắt đầu phần code tiếp theo.
-
-### Tiện ích Prisma Studio — tự nạp cấu hình local — 26/10/2026
-
-- Người dùng đã duyệt kế hoạch sửa cấu hình để chạy `npx prisma studio` trong `apps/backend`. Chỉ sửa `prisma.config.ts`, thêm test hồi quy và hướng dẫn README; giữ nguyên các thay đổi M3 đang có, không cài dependency, không chạy migration, không sửa `.env`.
-- Dùng `node:process.loadEnvFile` đọc `.env` cạnh file cấu hình khi `DATABASE_URL` chưa được cung cấp và `NODE_ENV` không phải `test`. Giữ ưu tiên cấu hình môi trường/test/CI; vẫn cho phép generate offline khi không có `.env`.
-- Test hồi quy: ca tự nạp `.env` thất bại trước sửa (3/4 ca còn lại đạt); sau sửa và bổ sung ca biến môi trường, 5/5 ca Prisma đạt. Chạy Node local `--test tools/*.test.mjs`: 8/8 đạt, gồm 3 ca bảo vệ môi trường E2E có sẵn; đây không phải chạy E2E trên trình duyệt.
-- Prisma CLI `validate` chạy không có `--env-file` nạp được cấu hình và schema hợp lệ. Typecheck riêng `prisma.config.ts` đạt. `./tools/npm.ps1 run typecheck` và `./tools/npm.ps1 run build`: backend đạt; toàn repo thất bại ở test frontend M3 có sẵn `src/shared/api/client.test.ts:11` (TS2353: `idempotencyKey` chưa thuộc `RequestOptions`). Không sửa phần ngoài phạm vi đã duyệt.
-- Kiểm tra kết nối PostgreSQL chỉ đọc (`SELECT 1`) bị môi trường thực thi chặn với `EACCES`; chưa xác minh giao diện Studio đọc bảng thực tế. Không chạy integration/E2E database trong lần sửa cấu hình này. Điểm dừng: chờ người dùng mở Studio và xác nhận danh sách bảng, chưa tiếp tục M3 hoặc commit/push.
-
-
-### M3 đang thực hiện — 26/10/2026
-
-- Theo yêu cầu tiếp tục M3, đã tạo nhánh `feat/catalog-inventory` từ `main`. Chưa commit/push các thay đổi M3.
-- Kế hoạch chi tiết: [m3-implementation-plan.md](docs/m3-implementation-plan.md). Giữ local; ảnh lưu ngoài Git, chưa tích hợp Cloudinary.
-- Đã viết test trước API: chín ca catalog mới quan sát thất bại ở endpoint chưa có. Sau triển khai schema/migration và API categories/products/inventory/uploads, bộ tích hợp 25/25 đạt (16 auth cũ + 9 M3). Migration mới đã áp dụng cho local/test, không reset dữ liệu.
-- Đã generate Prisma; typecheck đạt ở thời điểm kiểm tra backend mới và trước khi thêm test frontend mới. Không dùng kết quả này để khẳng định toàn bộ working tree hiện tại đạt.
-- Npm audit phát hiện dependency cũ: cập nhật concurrently 9.2.5 và override multer 2.5.0 cùng major; sau `npm update multer`, audit báo 0 vulnerabilities tại lần kiểm tra. Không nâng major Nest/Prisma.
-- E2E M3 mới đã chạy và thất bại đúng ở link Danh mục chưa có trên trang admin. Test multipart/idempotency mới của API client cũng đang thất bại trước implementation. Frontend M3 chưa được triển khai, chưa có bản M3 hoàn chỉnh cho người dùng thử.
-- Phát hiện `AGENTS.md`/phần tiến độ vừa được cập nhật bởi luồng khác với yêu cầu gửi bảng trong chat rồi dừng chờ duyệt. Giữ nguyên chỉnh sửa đó; dừng triển khai thêm để gửi bảng phạm vi M3 cho người dùng duyệt. Chỉ tiếp tục sau phản hồi duyệt; không bắt đầu M4.
-
-### Chia nhỏ kế hoạch và dừng sau từng phần — 26/10/2026
-
-- Theo yêu cầu người dùng, bổ sung `AGENTS.md` và `docs/plan.md`: chia mốc thành `Mx.1`, `Mx.2`...; nếu còn lớn tiếp tục tách nhỏ. Mỗi phần có thay đổi quan sát được, phạm vi, cách thử/kết quả mong đợi và phụ thuộc.
-- Gửi kế hoạch riêng của từng phần, chờ duyệt trước code; sau kiểm tra/bàn giao phải dừng để người dùng thử và phản hồi. Duyệt lộ trình không cho phép tự triển khai tất cả phần liên tiếp. Phân biệt kiểm tra kỹ thuật với người dùng xác nhận.
-- Chỉ cập nhật tài liệu quy trình, không sửa code hoặc kế hoạch M3 đang có trong working tree, không chạy migration và không kết luận lại trạng thái hoàn thiện của M3. Chưa lập/duyệt danh sách phần M3 cụ thể trong lần này.
-- Kiểm tra: đọc diff và chạy `git diff --check -- AGENTS.md docs/plan.md progress.md`; không chạy ứng dụng vì không thay code. Không có key code mới. Điểm dừng: bàn giao quy tắc chia nhỏ, chưa bắt đầu phần code tiếp theo.
-
-### Làm rõ bước duyệt kế hoạch — 26/10/2026
-
-- Theo phản hồi người dùng, sửa `AGENTS.md`: gửi bảng kế hoạch trong chat trước mỗi nhiệm vụ/phần code, dừng lượt chờ duyệt rồi mới triển khai; không coi gửi kế hoạch hoặc im lặng là được duyệt. Kế hoạch cụ thể đã được duyệt không cần hỏi lại từng bước.
-- Phân biệt bảng kế hoạch trước triển khai với `docs/local-trial-m2.md` là hướng dẫn chạy thử sau bàn giao. Không triển khai chức năng trong lần cập nhật quy tắc này; không có key code mới.
-- Kiểm tra Git phát hiện sẵn các thay đổi backend/schema/dependency và file mới liên quan M3, cùng `docs/m3-implementation-plan.md`; giữ nguyên toàn bộ. Chưa kiểm chứng nguồn gốc, mức độ hoàn thiện hoặc kết quả kiểm tra của các thay đổi đó; dòng trạng thái M3 phía trên chưa phản ánh đầy đủ working tree. Không dùng cập nhật này để kết luận M3 đã hoàn thành.
-- Kiểm tra phần này bằng đọc nội dung và `git diff --check -- AGENTS.md progress.md`; không chạy ứng dụng vì chỉ thay tài liệu. Điểm dừng: bàn giao quy tắc, chờ duyệt kế hoạch cụ thể trước nhiệm vụ code tiếp theo.
-
-### Bản Git đầu tiên — 26/10/2026
-
-- Người dùng yêu cầu commit/push toàn bộ mã nguồn lên `https://github.com/tangthinh955-ops/clothing-shop.git`; repo đích chưa có nhánh/commit ở lần kiểm tra.
-- Kiểm tra trước commit phát hiện `.env.test.example` trùng session secret với cấu hình test local; thay bằng placeholder để `setup:local` sinh secret riêng. Không thay `.env` thật.
-- Chạy lại `npm test`: 14 test công cụ/unit/UI đạt; typecheck và build hai ứng dụng đạt. Integration/E2E không chạy lại trong bước Git này; bằng chứng lần chạy trước được ghi ở M2 bên dưới.
-- Mục tiêu push: source, migration, cấu hình mẫu, CI và tài liệu. `.env` thật, mailbox, runtime local, dependency và build artifact bị loại trừ. Trạng thái M2 vẫn chờ người dùng chạy thử; chưa triển khai M3.
-- Đã tạo commit đầu tiên `3b67275` gồm 83 tệp và push thành công lên nhánh `main`; remote `origin` trỏ tới repo người dùng cung cấp. Nhánh local đã theo dõi `origin/main`. Kết quả push không đồng nghĩa GitHub CI đã đạt; CI chưa được xác nhận trong bước bàn giao này.
-
-### Yêu cầu push GitHub — 26/10/2026
-
-- Người dùng yêu cầu push tới `https://github.com/tangthinh955-ops/clothing-shop.git`; nhánh local hiện là `feat/foundation`, chưa có commit.
-- Đã kiểm tra lại status, diff stat, index và `git ls-files -ci --exclude-standard`: không có file đang được theo dõi thuộc nhóm bị ignore. Chưa thay đổi phần staged; cấu hình riêng và dữ liệu local vẫn ngoài Git.
-- Bị chặn trước khi tạo commit/push: `git remote add origin` báo không thể ghi `.git/config` (Permission denied); `git ls-remote --symref ... HEAD` không kết nối được và báo `getaddrinfo() thread failed to start`. Phiên hiện tại chỉ có quyền đọc `.git`; không thay quyền, không tạo remote hoặc commit thành công.
-- Tìm phương án qua Plugin Management: GitHub có sẵn để kết nối nhưng chưa được cài/kết nối trong phiên. Đã hiển thị gợi ý kết nối; chưa dùng plugin để ghi repository.
-- Chưa xác minh được trạng thái repository từ xa, chưa push và chưa xác nhận CI. Cần phiên có quyền ghi Git và truy cập GitHub, hoặc kết nối GitHub phù hợp, để tiếp tục. Không thay đổi tiến độ M2/M3.
-
-### Kiểm tra file chuẩn bị đưa lên Git — 26/10/2026
-
-- Kiểm tra index, working tree và ignore bằng `git status --short`, `git diff --stat`, `git diff --cached --stat`, `git ls-files -ci --exclude-standard` và `git check-ignore -v --no-index`. Dùng `git -c safe.directory=<thư mục dự án> ...` cho từng lệnh do khác owner Windows; không thay cấu hình Git toàn máy.
-- `.env` và `.env.test` thật, dependency, build, Prisma generated, runtime và mailbox local đã được ignore; không có file đang được theo dõi thuộc nhóm bị ignore. Giữ các `.env*.example` cần thiết, `package.json` và lockfile để cài lại dự án. `.gitignore` hiện đủ cho các file local đã kiểm tra nên giữ nguyên.
-- Quét 83 file tracked/untracked không bị ignore theo mẫu private key, token provider, URL chứa mật khẩu và secret gán trực tiếp; rà soát các vị trí khớp là cấu hình demo/test hoặc placeholder. Đối chiếu secret riêng đủ dài trong env local không thấy xuất hiện trong các file này. Kiểm tra thêm 9 file trong index không phát hiện token provider, private key hoặc secret local đã đối chiếu. Đây là kiểm tra theo mẫu và đối chiếu, không bảo đảm phát hiện mọi dạng secret.
-- Bổ sung hướng dẫn file đưa lên Git trong README. `git diff --check` và `git diff --cached --check` đều đạt sau cập nhật; đã đọc diff và xác nhận danh sách staged không đổi. Không chạy lại ứng dụng vì chỉ sửa tài liệu.
-- Repo hiện chưa có commit và chưa cấu hình remote. Không stage, commit hoặc push trong phần việc này; giữ nguyên phần đã staged của người dùng. Điểm dừng vẫn là chờ chạy thử M2 local.
-
-
-### Quy trình làm việc — 26/10/2026
-
-- Theo yêu cầu người dùng, thêm `AGENTS.md` ở root: thông báo kế hoạch trước mỗi phần/giai đoạn, thực hiện đúng phạm vi, kiểm chứng và cập nhật tài liệu sau khi làm, giải thích key quan trọng ngắn gọn, rồi dừng để người dùng chạy thử.
-- Bổ sung quy tắc frontend/backend/database, bảo mật, Git và tiêu chí hoàn thành; README dẫn tới tệp quy tắc.
-- Đây là thay đổi tài liệu; không triển khai M3. Trạng thái vẫn là chờ người dùng chạy thử M2 local.
-
-### Cập nhật 24/10/2026
-
-- Người dùng yêu cầu triển khai theo từng giai đoạn. Mốc đang thực hiện là M2; hoàn tất kiểm tra và báo kết quả M2 trước khi chuyển sang M3.
-- Các ghi nhận môi trường ở ngày 23/10 phía trên là lịch sử: PostgreSQL local đã chạy và migration auth đã áp dụng cho database local và test.
-- Đã triển khai khung backend/frontend, đăng ký, xác thực email qua hộp thư local, đăng nhập/đăng xuất, quên/đặt lại mật khẩu, hồ sơ và kiểm tra quyền admin.
-- Kết quả đã quan sát trong phiên thực hiện: typecheck hai ứng dụng đạt; 11 test unit/UI đạt; bộ 8 test tích hợp auth ban đầu đạt.
-- Sau đó bổ sung test tích hợp và E2E. Chưa xác nhận kết quả bộ mở rộng, E2E và build toàn bộ sau các chỉnh sửa mới nhất; không coi kết quả trước đó là nghiệm thu phiên bản hiện tại.
-- Còn kiểm tra mở rộng, E2E, build toàn bộ, rà soát cuối và cập nhật hướng dẫn trước khi chốt M2. Chưa xác nhận CI trên GitHub.
-- M3–M7 chưa thực hiện. Chưa deploy; hiện ưu tiên local theo yêu cầu người dùng.
-
-### Điểm dừng chạy thử M2 — 24/10/2026
-
-- Người dùng yêu cầu: hoàn tất một giai đoạn rồi dừng để tự chạy thử. Ruling: chốt M2 local, hoãn deploy/CI trên GitHub theo quyết định local trước; không bắt đầu M3 khi chưa có phản hồi.
-- Đã chạy typecheck và build cả hai ứng dụng thành công. Vite cảnh báo bundle khoảng 535 kB trước gzip; ghi nhận để tối ưu khi phát triển catalog, chưa ảnh hưởng build local.
-- Bộ auth tích hợp mở rộng: 16/16 đạt trên PostgreSQL thật. Unit/UI: 11/11 đạt. E2E Chromium: 2/2 đạt qua proxy local, gồm đăng ký → xác minh → đăng nhập → refresh → reset → đăng nhập mới → logout và kiểm tra mobile/focus. Đã xem ảnh mobile.
-- Review độc lập phát hiện tệp `.env.test.example` bị bỏ qua và E2E kiểm tra database quá muộn. Đã thêm ngoại lệ Git và preflight NODE_ENV/test database trước khi khởi động Playwright. Ba test tái hiện đã thất bại trước sửa, đạt sau sửa; kết quả chạy lại toàn bộ được xác nhận ở bàn giao.
-- Hướng dẫn người dùng: [chạy thử M2](docs/local-trial-m2.md). Không có mật khẩu admin mặc định; thư xác minh/reset chỉ ở hộp thư local.
-- Giới hạn: chưa có bằng chứng GitHub CI/deploy/Resend thật; chưa có catalog, kho, đặt hàng, đổi trả. Đây là điểm dừng chạy thử, chưa phải nghiệm thu bán hàng.
+... [truncated for diff preview]

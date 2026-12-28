@@ -9,6 +9,7 @@ export interface CategoryInput {
 export interface Category extends CategoryInput {
   id: string;
   version: number;
+  productCount?: number;
 }
 
 export interface CategoryUpdateInput extends CategoryInput {

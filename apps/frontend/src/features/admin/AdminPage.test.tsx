@@ -132,4 +132,99 @@ describe('AdminPage dashboard (AD.2)', () => {
     expect(await screen.findByText('Chưa có đơn hàng nào.')).toBeVisible();
     expect(screen.getByText(/Tồn kho ổn định/)).toBeVisible();
   });
+
+  it('links KPI cards to filtered order and inventory views', async () => {
+    vi.spyOn(client, 'request').mockResolvedValue(sampleDashboard);
+    renderDashboard();
+
+    expect(await screen.findByRole('link', { name: /Doanh thu đã giao/i })).toHaveAttribute('href', '/admin/orders?status=DELIVERED');
+    expect(screen.getByRole('link', { name: /Đơn đang xử lý/i })).toHaveAttribute('href', '/admin/orders?status=PENDING');
+    expect(screen.getByRole('link', { name: /Cần xử lý ngay/i })).toHaveAttribute('href', '/admin/orders?hasCancelRequest=true');
+    expect(screen.getByRole('link', { name: /Sắp hết hàng/i })).toHaveAttribute('href', '/admin/inventory?stockState=out');
+  });
+
+  it('falls back KPI card links when there are no cancellation requests or out-of-stock SKUs', async () => {
+    vi.spyOn(client, 'request').mockResolvedValue({
+      ...sampleDashboard,
+      attention: {
+        ...sampleDashboard.attention,
+        pendingCancellationRequestsCount: 0,
+        outOfStockVariantsCount: 0,
+      },
+    });
+    renderDashboard();
+
+    expect(await screen.findByRole('link', { name: /Cần xử lý ngay/i })).toHaveAttribute('href', '/admin/orders?status=PENDING');
+    expect(screen.getByRole('link', { name: /Sắp hết hàng/i })).toHaveAttribute('href', '/admin/inventory?stockState=low');
+  });
+
+  it('shows goods revenue and shipping fee breakdown when provided', async () => {
+    vi.spyOn(client, 'request').mockResolvedValue({
+      ...sampleDashboard,
+      summary: {
+        ...sampleDashboard.summary,
+        deliveredRevenueVnd: 1540000,
+        deliveredGoodsRevenueVnd: 1450000,
+        deliveredShippingFeeVnd: 90000,
+      },
+    });
+    renderDashboard();
+
+    const revenueCard = await screen.findByRole('link', { name: /Doanh thu đã giao/i });
+    expect(within(revenueCard).getByText(/1\.450\.000/)).toBeVisible();
+    expect(within(revenueCard).getByText(/3 đơn hoàn thành · Phí giao: 90\.000/)).toBeVisible();
+  });
+
+  it('shows clarified chart heading and note when range is all time', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(client, 'request')
+      .mockResolvedValueOnce(sampleDashboard)
+      .mockResolvedValueOnce({ ...sampleDashboard, range: 'all' });
+    renderDashboard();
+
+    await screen.findByRole('heading', { name: 'Doanh thu 7 ngày gần nhất', level: 2 });
+    await user.click(screen.getByRole('button', { name: 'Toàn bộ' }));
+
+    expect(await screen.findByRole('heading', { name: 'Xu hướng 30 ngày gần nhất', level: 2 })).toBeVisible();
+    expect(screen.getByText('Thẻ KPI phía trên tính toàn bộ thời gian; biểu đồ hiển thị 30 ngày gần nhất.')).toBeVisible();
+  });
+
+  it('shows failed email deliveries warning only when failedEmailDeliveriesCount > 0', async () => {
+    vi.spyOn(client, 'request').mockResolvedValueOnce({
+      ...sampleDashboard,
+      attention: { ...sampleDashboard.attention, failedEmailDeliveriesCount: 3 },
+    });
+    const firstClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const firstView = render(<QueryClientProvider client={firstClient}>
+      <MemoryRouter><AdminPage /></MemoryRouter>
+    </QueryClientProvider>);
+    expect(await screen.findByText('Có 3 email thông báo đơn hàng gửi thất bại sau nhiều lần thử. Kiểm tra cấu hình gửi thư hoặc nhật ký máy chủ.')).toBeVisible();
+    firstView.unmount();
+
+    vi.spyOn(client, 'request').mockResolvedValueOnce({
+      ...sampleDashboard,
+      attention: { ...sampleDashboard.attention, failedEmailDeliveriesCount: 0 },
+    });
+    const secondClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const secondView = render(<QueryClientProvider client={secondClient}>
+      <MemoryRouter><AdminPage /></MemoryRouter>
+    </QueryClientProvider>);
+    await screen.findByText(/1\.450\.000/);
+    expect(screen.queryByText(/email thông báo đơn hàng gửi thất bại/)).not.toBeInTheDocument();
+    secondView.unmount();
+
+    vi.spyOn(client, 'request').mockResolvedValueOnce(sampleDashboard);
+    renderDashboard();
+    await screen.findByText(/1\.450\.000/);
+    expect(screen.queryByText(/email thông báo đơn hàng gửi thất bại/)).not.toBeInTheDocument();
+  });
+
+  it('shows open refund obligations warning when openRefundObligationsCount > 0', async () => {
+    vi.spyOn(client, 'request').mockResolvedValueOnce({
+      ...sampleDashboard,
+      attention: { ...sampleDashboard.attention, openRefundObligationsCount: 2 },
+    });
+    renderDashboard();
+    expect(await screen.findByText('Có 2 khoản nghĩa vụ hoàn tiền đang chờ xử lý.')).toBeVisible();
+  });
 });

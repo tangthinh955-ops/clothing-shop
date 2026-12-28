@@ -40,7 +40,7 @@ describe('admin inventory list', () => {
   it('shows server stock quantities and variant identity', async () => {
     const request = vi.spyOn(client, 'request').mockResolvedValue(result);
     renderPage();
-    expect(await screen.findByRole('heading', { name: 'Kho' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Tồn kho' })).toBeVisible();
     const table = await screen.findByRole('table', { name: 'Bảng tồn kho' });
     for (const header of ['Sản phẩm / SKU', 'Tồn thực có', 'Đang giữ', 'Còn bán', 'Thao tác']) {
       expect(within(table).getByRole('columnheader', { name: header })).toBeVisible();
@@ -200,6 +200,52 @@ describe('inventory variant filter and adjustment flow', () => {
     expect(await screen.findByRole('row', { name: stock.sku })).toBeVisible();
     expect(request).toHaveBeenCalledWith('/admin/inventory?page=1&pageSize=24');
     expect(screen.getByTestId('url')).not.toHaveTextContent('variantId');
+  });
+
+  it('shows variant filter banner and clears variantId via Xem tất cả tồn kho', async () => {
+    const request = vi.spyOn(client, 'request').mockResolvedValue(result);
+    renderPage(`/admin/inventory?variantId=${variantIdFixture}&page=2`);
+    expect(await screen.findByText('Đang lọc theo 1 biến thể cụ thể.')).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Xem tất cả tồn kho' }));
+    await waitFor(() => expect(request).toHaveBeenLastCalledWith('/admin/inventory?page=1&pageSize=24'));
+    expect(screen.getByTestId('url')).not.toHaveTextContent('variantId');
+    expect(screen.queryByText('Đang lọc theo 1 biến thể cụ thể.')).not.toBeInTheDocument();
+  });
+
+  it('filters by stockState via segmented buttons, resets page and rejects invalid stockState URL param', async () => {
+    const request = vi.spyOn(client, 'request').mockResolvedValue(result);
+    renderPage('/admin/inventory?page=2');
+    await screen.findByRole('row', { name: stock.sku });
+    const group = screen.getByRole('group', { name: 'Lọc trạng thái tồn kho' });
+    await userEvent.click(within(group).getByRole('button', { name: 'Hết hàng' }));
+    await waitFor(() => expect(request).toHaveBeenLastCalledWith('/admin/inventory?stockState=out&page=1&pageSize=24'));
+    expect(screen.getByTestId('url')).toHaveTextContent('stockState=out');
+    expect(screen.getByTestId('url')).toHaveTextContent('page=1');
+
+    await userEvent.click(within(group).getByRole('button', { name: 'Tất cả' }));
+    await waitFor(() => expect(request).toHaveBeenLastCalledWith('/admin/inventory?page=1&pageSize=24'));
+    expect(screen.getByTestId('url')).not.toHaveTextContent('stockState');
+  });
+
+  it('rejects an invalid stockState URL param without calling the API and recovers', async () => {
+    const request = vi.spyOn(client, 'request').mockResolvedValue(result);
+    renderPage('/admin/inventory?stockState=invalid');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Trạng thái lọc tồn kho không hợp lệ.');
+    expect(request).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Xem tất cả tồn kho' }));
+    expect(await screen.findByRole('row', { name: stock.sku })).toBeVisible();
+    expect(request).toHaveBeenCalledWith('/admin/inventory?page=1&pageSize=24');
+  });
+
+  it('links productName to product editor when productId is present and marks inactive variants', async () => {
+    vi.spyOn(client, 'request').mockResolvedValue({
+      ...result,
+      items: [{ ...stock, productId: 'prod-123', variantActive: false }],
+    });
+    renderPage();
+    const row = await screen.findByRole('row', { name: stock.sku });
+    expect(within(row).getByRole('link', { name: stock.productName })).toHaveAttribute('href', '/admin/products/prod-123');
+    expect(within(row).getByText('(Biến thể đang tắt)')).toBeVisible();
   });
 
   it('opens the row dialog, sends the frozen version and applies the saved row in cache', async () => {

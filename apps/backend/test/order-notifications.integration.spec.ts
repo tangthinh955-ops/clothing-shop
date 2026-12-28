@@ -49,7 +49,7 @@ async function csrf() {
 }
 
 /** A valid order command against a fresh quote; send it with place() as often as a test needs. */
-async function prepareOrder(onHand = 5, quantity = 2) {
+async function prepareOrder(onHand = 5, quantity = 2, email: string | null = null) {
   const variantId = await makeVariant(onHand);
   const items = [{ variantId, quantity }];
   // The token comes first: the agent attaches its session cookie when the request is created.
@@ -57,7 +57,7 @@ async function prepareOrder(onHand = 5, quantity = 2) {
   const quote = await guest.post('/api/v1/checkout/quote').set('X-CSRF-Token', token).set('Origin', origin)
     .send({ items, method: 'COD' }).expect(201);
   return { variantId, key: orderKey(), xff: ip(), body: { quoteId: quote.body.quoteId as string, items, method: 'COD', note: NOTE,
-    contact: { name: RECIPIENT, phone: testPhone(), email: CUSTOMER_EMAIL },
+    contact: { name: RECIPIENT, phone: testPhone(), ...(email !== null ? { email } : {}) },
     address: { province: 'TP. Hồ Chí Minh', district: '', ward: 'Phường Bến Nghé', addressLine: ADDRESS } } };
 }
 
@@ -498,5 +498,168 @@ describe('retrying shop notices (M4.10.2.1)', () => {
     await notices().processDue(after(new Date(), 2 * MINUTE));
     expect(send).toHaveBeenCalledTimes(1);
     expect(send.mock.calls[0]![1]).toBe(`Khách hủy đơn ${code} | ADECY`);
+  });
+});
+
+describe('customer order email notifications (M4.10)', () => {
+  const MINUTE = 60000;
+  const after = (from: Date, ms: number) => new Date(from.getTime() + ms);
+  const notices = () => app.get(OrderNotificationsService);
+
+  async function loginAdmin() {
+    const agent = supertest.agent(server);
+    const loginToken = (await agent.get('/api/v1/auth/csrf').expect(200)).body.csrfToken as string;
+    await agent.post('/api/v1/auth/login').set('Origin', origin).set('X-CSRF-Token', loginToken)
+      .send({ email: adminA, password: 'notice-only-password-123!' }).expect(200);
+    return agent;
+  }
+
+  async function settledEvent(code: string, event: string) {
+    const orderId = await orderIdOf(code);
+    await vi.waitFor(async () => {
+      const rows = await db.notificationDelivery.findMany({ where: { orderId, event } });
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows.every((row) => row.status === 'SENT' || row.status === 'FAILED')).toBe(true);
+    }, { timeout: 5000 });
+    return db.notificationDelivery.findMany({ where: { orderId, event } });
+  }
+
+  it('sends order.created.customer to normalized email without PII or lookupToken', async () => {
+    const send = vi.spyOn(mail, 'sendOrderNotice').mockResolvedValue(true);
+    const order = await prepareOrder(5, 2, '  KHACH-M410@Example.TEST  ');
+    const response = await place(order);
+    expect(response.status).toBe(201);
+    const code = codeOf(response);
+    const rows = await settledEvent(code, 'order.created.customer');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ recipient: 'khach-m410@example.test', event: 'order.created.customer', status: 'SENT', attempts: 1, occurrenceKey: '' });
+    const customerCall = send.mock.calls.find(([to]) => to === 'khach-m410@example.test');
+    expect(customerCall).toBeDefined();
+    const [, subject, text] = customerCall!;
+    expect(subject).toBe(`Đã tiếp nhận đơn hàng ${code} | ADECY`);
+    expect(text).toContain(code);
+    expect(text).toContain(`${origin}/orders/lookup`);
+    const everything = `${subject}\n${text}`;
+    for (const secret of [RECIPIENT, order.body.contact.phone, ADDRESS, NOTE, (response.body as { lookupToken: string }).lookupToken]) {
+      expect(everything).not.toContain(secret);
+    }
+  });
+
+  it('skips customer notification row when email is omitted', async () => {
+    vi.spyOn(mail, 'sendOrderNotice').mockResolvedValue(true);
+    const response = await place(await prepareOrder(5, 1, null));
+    expect(response.status).toBe(201);
+    const code = codeOf(response);
+    await settled(code);
+    const customerRows = await db.notificationDelivery.findMany({
+      where: { orderId: await orderIdOf(code), event: 'order.created.customer' },
+    });
+    expect(customerRows).toHaveLength(0);
+  });
+
+  it('sends customer notifications on confirm, ship (with tracking), deliver, and skips replays', async () => {
+    const send = vi.spyOn(mail, 'sendOrderNotice').mockResolvedValue(true);
+    const agent = await loginAdmin();
+    const order = await prepareOrder(5, 1, CUSTOMER_EMAIL);
+    const response = await place(order);
+    expect(response.status).toBe(201);
+    const code = codeOf(response);
+    const orderId = await orderIdOf(code);
+    await settledEvent(code, 'order.created.customer');
+    send.mockClear();
+
+    const confirmKey = orderKey();
+    const token1 = (await agent.get('/api/v1/auth/csrf').expect(200)).body.csrfToken as string;
+    await agent.post(`/api/v1/admin/orders/${orderId}/confirm`).set('Origin', origin).set('X-CSRF-Token', token1)
+      .set('Idempotency-Key', confirmKey).send({ expectedVersion: 0 }).expect(200);
+    await settledEvent(code, 'order.confirmed.customer');
+    expect(send.mock.calls.filter(([to]) => to === CUSTOMER_EMAIL)).toHaveLength(1);
+
+    // Replay confirm must not send a second email
+    const token1r = (await agent.get('/api/v1/auth/csrf').expect(200)).body.csrfToken as string;
+    await agent.post(`/api/v1/admin/orders/${orderId}/confirm`).set('Origin', origin).set('X-CSRF-Token', token1r)
+      .set('Idempotency-Key', confirmKey).send({ expectedVersion: 0 }).expect(200);
+    await new Promise((resolve) => { setTimeout(resolve, 150); });
+    expect(send.mock.calls.filter(([to]) => to === CUSTOMER_EMAIL)).toHaveLength(1);
+
+    // Pack (no customer email)
+    const token2 = (await agent.get('/api/v1/auth/csrf').expect(200)).body.csrfToken as string;
+    await agent.post(`/api/v1/admin/orders/${orderId}/pack`).set('Origin', origin).set('X-CSRF-Token', token2)
+      .set('Idempotency-Key', orderKey()).send({ expectedVersion: 1 }).expect(200);
+
+    // Ship (includes tracking number)
+    send.mockClear();
+    const tracking = 'GHN123456789';
+    const token3 = (await agent.get('/api/v1/auth/csrf').expect(200)).body.csrfToken as string;
+    await agent.post(`/api/v1/admin/orders/${orderId}/ship`).set('Origin', origin).set('X-CSRF-Token', token3)
+      .set('Idempotency-Key', orderKey()).send({ expectedVersion: 2, trackingNumber: tracking }).expect(200);
+    await settledEvent(code, 'order.shipped.customer');
+    const shipCall = send.mock.calls.find(([to]) => to === CUSTOMER_EMAIL);
+    expect(shipCall).toBeDefined();
+    expect(shipCall![2]).toContain(tracking);
+
+    // Deliver
+    send.mockClear();
+    const token4 = (await agent.get('/api/v1/auth/csrf').expect(200)).body.csrfToken as string;
+    await agent.post(`/api/v1/admin/orders/${orderId}/deliver`).set('Origin', origin).set('X-CSRF-Token', token4)
+      .set('Idempotency-Key', orderKey()).send({ expectedVersion: 3, deliveredAt: new Date().toISOString() }).expect(200);
+    await settledEvent(code, 'order.delivered.customer');
+    expect(send.mock.calls.filter(([to]) => to === CUSTOMER_EMAIL)).toHaveLength(1);
+  });
+
+  it('sends order.cancelled.customer when admin cancels an order with email', async () => {
+    const send = vi.spyOn(mail, 'sendOrderNotice').mockResolvedValue(true);
+    const agent = await loginAdmin();
+    const response = await place(await prepareOrder(5, 1, CUSTOMER_EMAIL));
+    const code = codeOf(response);
+    const orderId = await orderIdOf(code);
+    await settledEvent(code, 'order.created.customer');
+    send.mockClear();
+
+    const token = (await agent.get('/api/v1/auth/csrf').expect(200)).body.csrfToken as string;
+    await agent.post(`/api/v1/admin/orders/${orderId}/cancel`).set('Origin', origin).set('X-CSRF-Token', token)
+      .set('Idempotency-Key', orderKey()).send({ expectedVersion: 0, reason: 'Khách yêu cầu hủy' }).expect(200);
+    const rows = await settledEvent(code, 'order.cancelled.customer');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ status: 'SENT', recipient: CUSTOMER_EMAIL });
+    expect(send.mock.calls.filter(([to]) => to === CUSTOMER_EMAIL)).toHaveLength(1);
+  });
+
+  it('sends order.created.customer for admin Instagram order with email, and skips shop notice', async () => {
+    const send = vi.spyOn(mail, 'sendOrderNotice').mockResolvedValue(true);
+    const agent = await loginAdmin();
+    const variantId = await makeVariant(5);
+    const token = (await agent.get('/api/v1/auth/csrf').expect(200)).body.csrfToken as string;
+    const res = await agent.post('/api/v1/admin/orders/instagram').set('Origin', origin).set('X-CSRF-Token', token)
+      .set('Idempotency-Key', orderKey())
+      .send({
+        items: [{ variantId, quantity: 1 }],
+        contact: { name: 'Khách IG', phone: testPhone(), email: 'ig-customer@example.test' },
+        address: { province: 'TP. Hồ Chí Minh', district: '', ward: 'Phường Bến Nghé', addressLine: '1 Lê Lợi' },
+      }).expect(201);
+    const code = (res.body as { code: string }).code;
+    const rows = await settledEvent(code, 'order.created.customer');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ status: 'SENT', recipient: 'ig-customer@example.test' });
+    const shopRows = await db.notificationDelivery.findMany({ where: { orderId: await orderIdOf(code), event: 'order.created.shop' } });
+    expect(shopRows).toHaveLength(0);
+    expect(send.mock.calls.map(([to]) => to)).toEqual(['ig-customer@example.test']);
+  });
+
+  it('retries failed customer emails via processDue even though recipient is not an admin user', async () => {
+    await db.notificationDelivery.deleteMany({});
+    const send = vi.spyOn(mail, 'sendOrderNotice').mockResolvedValue(false);
+    const response = await place(await prepareOrder(5, 1, 'non-admin-guest@example.test'));
+    const code = codeOf(response);
+    await settledEvent(code, 'order.created.customer');
+
+    send.mockReset();
+    send.mockResolvedValue(true);
+    await notices().processDue(after(new Date(), 2 * MINUTE));
+    expect(send.mock.calls.map(([to]) => to)).toContain('non-admin-guest@example.test');
+    const row = await db.notificationDelivery.findFirstOrThrow({
+      where: { orderId: await orderIdOf(code), event: 'order.created.customer' },
+    });
+    expect(row).toMatchObject({ status: 'SENT', attempts: 2, nextAttemptAt: null });
   });
 });

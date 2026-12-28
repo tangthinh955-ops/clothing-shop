@@ -1,9 +1,14 @@
-import { Alert, Box, Button, Pagination, Paper, Stack, Typography } from '@mui/material';
+import { Alert, Button, Pagination, Stack } from '@mui/material';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { ApiError } from '../../../../shared/api/client';
 import { pageTitle } from '../../../../shared/shop';
 import { PlusIcon } from '../../../../shared/ui/icons';
+import { AdminEmptyState } from '../../shared/components/AdminEmptyState';
+import { AdminErrorState } from '../../shared/components/AdminErrorState';
+import { AdminLoadingState } from '../../shared/components/AdminLoadingState';
+import { AdminPageHeader } from '../../shared/components/AdminPageHeader';
 import { categoriesApi } from '../../categories/api/categories.api';
 import {
   ADMIN_PRODUCT_SORTS, ADMIN_PRODUCT_STATUSES, ADMIN_PRODUCTS_PAGE_SIZE, productsApi, productsKey,
@@ -23,9 +28,13 @@ function readFlashName(state: unknown, key: 'createdName' | 'updatedName') {
 
 export function ProductsPage() {
   const [search, setSearch] = useSearchParams();
-  const locationState: unknown = useLocation().state;
+  const location = useLocation();
+  const locationState: unknown = location.state;
   const createdName = readFlashName(locationState, 'createdName');
   const updatedName = readFlashName(locationState, 'updatedName');
+  const [dismissedFlash, setDismissedFlash] = useState<{ key: string; created?: boolean; updated?: boolean }>({ key: '' });
+  const showCreated = Boolean(createdName) && !(dismissedFlash.key === location.key && dismissedFlash.created);
+  const showUpdated = Boolean(updatedName) && !(dismissedFlash.key === location.key && dismissedFlash.updated);
 
   const rawPage = search.get('page') ?? '1';
   const page = Number(rawPage);
@@ -102,26 +111,40 @@ export function ProductsPage() {
   return <Stack spacing={3}>
     <title>{pageTitle('Sản phẩm | Quản trị')}</title>
 
-    <Stack direction={{ xs: 'column', sm: 'row' }} useFlexGap sx={{ justifyContent: 'space-between', alignItems: { sm: 'center' }, gap: 2 }}>
-      <Box>
-        <Typography component="h1" variant="h3">Sản phẩm</Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-          Quản lý sản phẩm, ảnh bìa, tồn khả dụng và trạng thái hiển thị trên cửa hàng.
-        </Typography>
-      </Box>
-      <Button
-        component={Link}
-        to="/admin/products/new"
-        variant="contained"
-        startIcon={<PlusIcon sx={{ fontSize: 18 }} />}
-        sx={{ alignSelf: { xs: 'stretch', sm: 'auto' } }}
-      >
-        Thêm sản phẩm
-      </Button>
-    </Stack>
+    <AdminPageHeader
+      title="Sản phẩm"
+      subtitle="Quản lý sản phẩm, ảnh bìa, tồn khả dụng và trạng thái hiển thị trên cửa hàng."
+      actions={
+        <Button
+          component={Link}
+          to="/admin/products/new"
+          variant="contained"
+          startIcon={<PlusIcon sx={{ fontSize: 18 }} />}
+          sx={{ width: { xs: '100%', sm: 'auto' } }}
+        >
+          Thêm sản phẩm
+        </Button>
+      }
+    />
 
-    {createdName && <Alert severity="success" sx={{ overflowWrap: 'anywhere' }}>Đã tạo sản phẩm nháp “{createdName}”.</Alert>}
-    {updatedName && <Alert severity="success" sx={{ overflowWrap: 'anywhere' }}>Đã cập nhật sản phẩm “{updatedName}”.</Alert>}
+    {showCreated && (
+      <Alert
+        severity="success"
+        onClose={() => setDismissedFlash((prev) => ({ ...(prev.key === location.key ? prev : {}), key: location.key, created: true }))}
+        sx={{ overflowWrap: 'anywhere' }}
+      >
+        Đã tạo sản phẩm nháp “{createdName}”.
+      </Alert>
+    )}
+    {showUpdated && (
+      <Alert
+        severity="success"
+        onClose={() => setDismissedFlash((prev) => ({ ...(prev.key === location.key ? prev : {}), key: location.key, updated: true }))}
+        sx={{ overflowWrap: 'anywhere' }}
+      >
+        Đã cập nhật sản phẩm “{updatedName}”.
+      </Alert>
+    )}
 
     {!usable ? (
       <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
@@ -152,42 +175,36 @@ export function ProductsPage() {
           onClearFilters={clearFilters}
         />
 
-        {products.isPending && (
-          <Paper elevation={0} sx={{ p: 4 }}>
-            <Typography role="status" color="text.secondary">Đang tải sản phẩm…</Typography>
-          </Paper>
-        )}
+        {products.isPending && <AdminLoadingState label="Đang tải sản phẩm…" variant="table" />}
 
         {products.isError && (
-          <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
-            <Alert severity="error" sx={{ width: '100%' }}>
-              {products.error instanceof ApiError ? products.error.message : 'Chưa tải được sản phẩm. Vui lòng thử lại.'}
-            </Alert>
-            <Button variant="outlined" disabled={products.isFetching} onClick={() => { void products.refetch(); }}>
-              Tải lại sản phẩm
-            </Button>
-          </Stack>
+          <AdminErrorState
+            message={products.error instanceof ApiError ? products.error.message : 'Chưa tải được sản phẩm. Vui lòng thử lại.'}
+            retryLabel="Tải lại sản phẩm"
+            onRetry={() => { void products.refetch(); }}
+            retrying={products.isFetching}
+          />
         )}
 
         {products.data && (
           <>
             {products.data.items.length === 0 ? (
-              <Paper elevation={0} sx={{ p: 4 }}>
-                <Stack spacing={1.5} sx={{ alignItems: 'flex-start' }}>
-                  <Typography color="text.secondary">
-                    {page > 1
-                      ? 'Trang này không có sản phẩm.'
-                      : hasFilters
-                        ? 'Không tìm thấy sản phẩm phù hợp bộ lọc hiện tại.'
-                        : 'Chưa có sản phẩm nào. Hãy tạo sản phẩm nháp đầu tiên.'}
-                  </Typography>
-                  {page > 1 ? (
+              <AdminEmptyState
+                message={
+                  page > 1
+                    ? 'Trang này không có sản phẩm.'
+                    : hasFilters
+                      ? 'Không tìm thấy sản phẩm phù hợp bộ lọc hiện tại.'
+                      : 'Chưa có sản phẩm nào. Hãy tạo sản phẩm nháp đầu tiên.'
+                }
+                action={
+                  page > 1 ? (
                     <Button variant="outlined" onClick={() => changePage(1)}>Về trang đầu</Button>
                   ) : hasFilters ? (
                     <Button variant="outlined" onClick={clearFilters}>Xóa bộ lọc</Button>
-                  ) : null}
-                </Stack>
-              </Paper>
+                  ) : undefined
+                }
+              />
             ) : (
               <ProductsList items={products.data.items} />
             )}

@@ -30,6 +30,7 @@ function stubApi() {
   const stubs: Record<string, unknown> = {
     categories: [category],
     create: product,
+    detail: product,
     list: { items: [product], total: 1, page: 1, pageSize: 24 },
   };
   const spy = vi.spyOn(client, 'request').mockImplementation(async (path: string, options?: client.RequestOptions) => {
@@ -39,6 +40,7 @@ function stubApi() {
     };
     if (path === '/admin/categories') return respond(stubs.categories);
     if (path === '/admin/products' && options?.method === 'POST') return respond(stubs.create);
+    if (path === `/admin/products/${product.id}`) return respond(stubs.detail);
     if (path.startsWith('/admin/products?page=')) return respond(stubs.list);
     throw new Error(`Unexpected request ${options?.method ?? 'GET'} ${path}`);
   });
@@ -75,17 +77,15 @@ async function fillForm() {
 }
 
 describe('create a draft product', () => {
-  it('loads categories, submits a variant with unified price, and shows the persisted list', async () => {
+  it('loads categories, submits a variant with unified price, and navigates to the edit page', async () => {
     const { spy } = stubApi();
     renderPage();
     await fillForm();
     await userEvent.click(screen.getByRole('button', { name: 'Lưu sản phẩm' }));
-    expect(await screen.findByText('Đã tạo sản phẩm nháp “Áo cotton”.')).toBeVisible();
-    const productHeading = await screen.findByRole('heading', { name: product.name });
-    expect(productHeading).toBeVisible();
-    const productRow = productHeading.closest('tr, li');
-    if (!(productRow instanceof HTMLElement)) throw new Error('Expected product row container');
-    expect(within(productRow).getByText('Nháp')).toBeVisible();
+    expect(
+      await screen.findByText('Đã tạo sản phẩm nháp “Áo cotton”. Bạn có thể tải ảnh và xuất bản ngay tại đây.'),
+    ).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Sửa sản phẩm nháp' })).toBeVisible();
     expect(spy).toHaveBeenCalledWith('/admin/products', {
       method: 'POST',
       body: {
@@ -179,7 +179,9 @@ describe('create a draft product', () => {
     expect(within(group2).getByLabelText('SKU Trắng - M')).toHaveValue('AO-THUN-MOI-TRANG-M');
 
     await userEvent.click(screen.getByRole('button', { name: 'Lưu sản phẩm' }));
-    expect(await screen.findByText('Đã tạo sản phẩm nháp “Áo thun mới”.')).toBeVisible();
+    expect(
+      await screen.findByText('Đã tạo sản phẩm nháp “Áo thun mới”. Bạn có thể tải ảnh và xuất bản ngay tại đây.'),
+    ).toBeVisible();
     expect(spy).toHaveBeenCalledWith('/admin/products', {
       method: 'POST',
       body: {
@@ -303,7 +305,9 @@ describe('create a draft product', () => {
     fireEvent.change(screen.getByLabelText('SL Đen - M'), { target: { value: '15' } });
 
     await userEvent.click(screen.getByRole('button', { name: 'Lưu sản phẩm' }));
-    expect(await screen.findByText('Đã tạo sản phẩm nháp “Áo cotton”.')).toBeVisible();
+    expect(
+      await screen.findByText('Đã tạo sản phẩm nháp “Áo cotton”. Bạn có thể tải ảnh và xuất bản ngay tại đây.'),
+    ).toBeVisible();
 
     expect(spy).toHaveBeenCalledWith('/admin/products', {
       method: 'POST',

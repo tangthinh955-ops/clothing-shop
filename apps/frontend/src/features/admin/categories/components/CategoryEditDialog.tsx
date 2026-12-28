@@ -51,7 +51,7 @@ export function CategoryEditDialog({ category, onSave, onReload, onClose }: Prop
           Sửa tên, đường dẫn hoặc trạng thái rồi lưu. Tải dữ liệu mới sẽ thay phần đang nhập bằng bản mới nhất trên máy chủ.
         </DialogContentText>
         {reloadError && <Alert severity="error">{reloadError}</Alert>}
-        <CategoryForm key={revision} mode="edit" initialValues={snapshot} disabled={pending}
+        <CategoryForm key={revision} mode="edit" initialValues={snapshot} productCount={snapshot.productCount ?? 0} disabled={pending}
           onSubmit={(input) => onSave({ ...input, expectedVersion: snapshot.version })}
           onCancel={close} onPendingChange={setBusy} />
         <Divider />

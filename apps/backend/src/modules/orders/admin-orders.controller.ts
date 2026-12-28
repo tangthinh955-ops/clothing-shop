@@ -4,12 +4,16 @@ import { Roles } from '../auth/decorators/roles.decorator.js';
 import type { UserIdentity } from '../auth/identity.js';
 import { RolesGuard } from '../auth/roles.guard.js';
 import { SessionGuard } from '../auth/session.guard.js';
+import { AdminInstagramOrderService } from './admin-instagram-order.service.js';
 import { AdminOrderNotesService } from './admin-order-notes.service.js';
 import { AdminOrderTransitionsService } from './admin-order-transitions.service.js';
 import { AdminOrdersService } from './admin-orders.service.js';
+import { AdminCreateInstagramOrderDto } from './dto/admin-create-instagram-order.dto.js';
 import { AdminOrderCancelDto } from './dto/admin-order-cancel.dto.js';
 import { AdminOrderDeliverDto } from './dto/admin-order-deliver.dto.js';
+import { AdminOrderDeliveryFailureDto } from './dto/admin-order-delivery-failure.dto.js';
 import { AdminOrderNoteDto } from './dto/admin-order-note.dto.js';
+import { AdminOrderReturnReceiptDto } from './dto/admin-order-return-receipt.dto.js';
 import { AdminOrderShipDto } from './dto/admin-order-ship.dto.js';
 import { AdminOrderTransitionDto } from './dto/admin-order-transition.dto.js';
 import { AdminOrdersQuery } from './dto/admin-orders-query.dto.js';
@@ -22,6 +26,7 @@ import { OrderCancellationRequestsService } from './order-cancellation-requests.
 export class AdminOrdersController {
   constructor(
     @Inject(AdminOrdersService) private readonly orders: AdminOrdersService,
+    @Inject(AdminInstagramOrderService) private readonly instagramOrders: AdminInstagramOrderService,
     @Inject(AdminOrderNotesService) private readonly notes: AdminOrderNotesService,
     @Inject(AdminOrderTransitionsService) private readonly transitions: AdminOrderTransitionsService,
     @Inject(OrderCancellationRequestsService) private readonly cancellationRequests: OrderCancellationRequestsService,
@@ -30,6 +35,15 @@ export class AdminOrdersController {
   @Get()
   list(@Query() query: AdminOrdersQuery) {
     return this.orders.list(query);
+  }
+
+  @Post('instagram')
+  createInstagram(
+    @CurrentUser() user: UserIdentity,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body() dto: AdminCreateInstagramOrderDto,
+  ) {
+    return this.instagramOrders.create(user.id, key, dto);
   }
 
   @Get(':id')
@@ -70,6 +84,20 @@ export class AdminOrdersController {
   cancel(@CurrentUser() user: UserIdentity, @Param('id', ParseUUIDPipe) id: string,
     @Headers('idempotency-key') key: string | undefined, @Body() dto: AdminOrderCancelDto) {
     return this.transitions.cancel(user.id, id, key, dto.expectedVersion, dto.reason);
+  }
+
+  @Post(':id/delivery-failure')
+  @HttpCode(200)
+  failDelivery(@CurrentUser() user: UserIdentity, @Param('id', ParseUUIDPipe) id: string,
+    @Headers('idempotency-key') key: string | undefined, @Body() dto: AdminOrderDeliveryFailureDto) {
+    return this.transitions.failDelivery(user.id, id, key, dto.expectedVersion, dto.reason);
+  }
+
+  @Post(':id/return-receipt')
+  @HttpCode(200)
+  receiveReturn(@CurrentUser() user: UserIdentity, @Param('id', ParseUUIDPipe) id: string,
+    @Headers('idempotency-key') key: string | undefined, @Body() dto: AdminOrderReturnReceiptDto) {
+    return this.transitions.receiveReturn(user.id, id, key, dto.expectedVersion, dto.reason, dto.items);
   }
 
   // M4.5.8: refusing the waiting cancellation request keeps the order PACKING; the request row holds

@@ -348,9 +348,12 @@ describe('inventory adjustment dialog', () => {
     expect(mocks.close).not.toHaveBeenCalled();
   });
 
-  it('cancelling an idle submission closes without reload', async () => {
+  it('cancelling an idle submission closes without reload and places Hủy before Lưu điều chỉnh', async () => {
     const mocks = renderDialog();
-    await userEvent.click(screen.getByRole('button', { name: 'Hủy' }));
+    const cancelBtn = screen.getByRole('button', { name: 'Hủy' });
+    const submitBtn = screen.getByRole('button', { name: 'Lưu điều chỉnh' });
+    expect(cancelBtn.compareDocumentPosition(submitBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await userEvent.click(cancelBtn);
     expect(mocks.close).toHaveBeenCalledTimes(1);
     expect(mocks.reload).not.toHaveBeenCalled();
   });

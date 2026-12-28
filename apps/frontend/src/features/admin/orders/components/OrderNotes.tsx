@@ -71,7 +71,7 @@ export function OrderNotes({ orderId, notes, onSaved }: OrderNotesProps) {
         </Box>)}
       </Stack>}
     <Stack component="form" noValidate spacing={1.5} onSubmit={submit}>
-      <TextField label="Thêm ghi chú" multiline minRows={2} value={draft} disabled={unconfirmed}
+      <TextField label="Thêm ghi chú" multiline minRows={2} value={draft} disabled={pending || unconfirmed}
         onChange={(event) => setDraft(event.target.value)} error={fieldError !== ''}
         helperText={fieldError || 'Khách không thấy ghi chú này. Ghi chú đã lưu không sửa hoặc xóa được.'}
         slotProps={{ htmlInput: { maxLength: MAX_NOTE_LENGTH } }} />

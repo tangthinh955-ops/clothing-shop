@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../../shared/api/client';
 import type { CartLine } from '../../cart/cart-store';
-import { checkoutApi, type CheckoutQuote } from '../api/checkout.api';
+import { checkoutApi, type CheckoutQuote, type PaymentMethod } from '../api/checkout.api';
 
 export type QuotePhase = 'idle' | 'pending' | 'accepted' | 'stale' | 'expired' | 'confirm' | 'error';
 
@@ -30,31 +30,37 @@ const cartKey = (items: readonly CartLine[]) => JSON.stringify(
     .sort((left, right) => (left.id < right.id ? -1 : 1))
     .map((line) => [line.id, line.quantity]));
 
-export function useCheckoutQuote(items: readonly CartLine[]) {
+export function useCheckoutQuote(items: readonly CartLine[], method: PaymentMethod = 'COD') {
   const [state, setState] = useState<CheckoutQuoteState>(
     { phase: 'idle', quote: null, pendingQuote: null, error: null, remainingMs: null });
   const inFlightRef = useRef(false);         // synchronous double-submit guard
   const sequenceRef = useRef(0);             // late responses never win over newer ones
   const requestKeyRef = useRef('');          // cart snapshot the in-flight request was built from
+  const requestMethodRef = useRef<PaymentMethod>(method);
   const cartNowRef = useRef('');             // latest cart identity, refreshed on every render
+  const methodNowRef = useRef<PaymentMethod>(method);
   const serverOffsetRef = useRef(0);         // serverNow − clientNow when the response landed
   const acceptedSignatureRef = useRef('');   // price/fee signature the shopper last accepted
 
   const normalizedCart = useMemo(() => cartKey(items), [items]);
   cartNowRef.current = normalizedCart;
+  methodNowRef.current = method;
 
   const fetchQuote = useCallback(async () => {
-    if (inFlightRef.current || items.length === 0) return;
+    if (items.length === 0) return;
+    if (inFlightRef.current && requestMethodRef.current === method && requestKeyRef.current === normalizedCart) return;
     inFlightRef.current = true;
     const sequence = ++sequenceRef.current;
     const requestKey = normalizedCart;
+    const requestMethod = method;
     requestKeyRef.current = requestKey;
+    requestMethodRef.current = requestMethod;
     setState((prev) => ({ ...prev, phase: 'pending', pendingQuote: null, error: null, remainingMs: null }));
     try {
-      const quote = await checkoutApi.quote(items);
+      const quote = await checkoutApi.quote(items, method);
       if (sequence !== sequenceRef.current) return;
-      if (cartNowRef.current !== requestKey) {
-        // The cart was edited mid-flight: the response describes a cart that no longer exists.
+      if (cartNowRef.current !== requestKey || methodNowRef.current !== requestMethod) {
+        // The cart or payment method changed mid-flight: the response no longer applies.
         setState((prev) => prev.phase === 'pending'
           ? { ...prev, phase: 'stale', pendingQuote: null, error: null, remainingMs: null } : prev);
         return;
@@ -74,7 +80,7 @@ export function useCheckoutQuote(items: readonly CartLine[]) {
     } finally {
       if (sequence === sequenceRef.current) inFlightRef.current = false;
     }
-  }, [items, normalizedCart]);
+  }, [items, method, normalizedCart]);
 
   const acceptPending = useCallback(() => {
     setState((prev) => {

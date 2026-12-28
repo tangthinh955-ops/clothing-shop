@@ -2,14 +2,20 @@ import {
   Alert, Box, Button, Pagination, Paper, Stack, Tab, Tabs, TextField, Typography, useMediaQuery, useTheme,
 } from '@mui/material';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useLocation, useSearchParams } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import { ApiError } from '../../../../shared/api/client';
 import { pageTitle } from '../../../../shared/shop';
+import { PlusIcon } from '../../../../shared/ui/icons';
 import type { OrderStatus } from '../../../orders/api/orders.api';
 import { ADMIN_ORDERS_PAGE_SIZE, adminOrdersApi, adminOrdersKey } from '../api/admin-orders.api';
+import { AdminEmptyState } from '../../shared/components/AdminEmptyState';
+import { AdminErrorState } from '../../shared/components/AdminErrorState';
+import { AdminLoadingState } from '../../shared/components/AdminLoadingState';
+import { AdminPageHeader } from '../../shared/components/AdminPageHeader';
 import { OrdersListContent } from '../components/OrdersListContent';
 
 const MAX_TERM_LENGTH = 80;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 const STATUS_TABS: readonly { value: '' | OrderStatus; label: string }[] = [
   { value: '', label: 'Tất cả' },
@@ -32,26 +38,51 @@ export function AdminOrdersPage() {
   const listSearch = useLocation().search;
   const status = search.get('status') ?? '';
   const q = (search.get('q') ?? '').trim();
+  const from = (search.get('from') ?? '').trim();
+  const to = (search.get('to') ?? '').trim();
+  const rawCancel = search.get('hasCancelRequest');
+  const hasCancelRequest = rawCancel === 'true';
   const rawPage = search.get('page') ?? '1';
   const page = Number(rawPage);
+  const fromValid = from === '' || DATE_RE.test(from);
+  const toValid = to === '' || DATE_RE.test(to);
+  const cancelValid = rawCancel === null || rawCancel === 'true' || rawCancel === 'false' || rawCancel === '';
   const usable = /^\d+$/.test(rawPage) && page >= 1 && page <= 100000 && q.length <= MAX_TERM_LENGTH
-    && (status === '' || VALID_STATUSES.has(status));
-  const hasFilters = status !== '' || q !== '';
+    && (status === '' || VALID_STATUSES.has(status)) && fromValid && toValid && cancelValid;
+  const dateRangeValid = from === '' || to === '' || from <= to;
+  const hasFilters = status !== '' || q !== '' || from !== '' || to !== '' || hasCancelRequest;
 
   const orders = useQuery({
-    queryKey: [...adminOrdersKey, status, q, page],
-    queryFn: () => adminOrdersApi.list({ status, q, page }),
-    enabled: usable,
+    queryKey: [...adminOrdersKey, status, q, from, to, hasCancelRequest, page],
+    queryFn: () => adminOrdersApi.list({
+      status,
+      q,
+      page,
+      ...(from ? { from } : {}),
+      ...(to ? { to } : {}),
+      ...(hasCancelRequest ? { hasCancelRequest: true } : {}),
+    }),
+    enabled: usable && dateRangeValid,
     retry: false,
     // Keep the current rows while another page or filter loads instead of collapsing the list.
     placeholderData: keepPreviousData,
   });
 
   // Any new filter starts again from the first page; changing page keeps the filters.
-  function changeFilter(name: 'status' | 'q', value: string) {
+  function changeFilter(name: 'status' | 'q' | 'from' | 'to', value: string) {
     setSearch((previous) => {
       const next = new URLSearchParams(previous);
       if (value) next.set(name, value); else next.delete(name);
+      next.set('page', '1');
+      return next;
+    });
+  }
+
+  function toggleCancelRequest() {
+    setSearch((previous) => {
+      const next = new URLSearchParams(previous);
+      if (previous.get('hasCancelRequest') === 'true') next.delete('hasCancelRequest');
+      else next.set('hasCancelRequest', 'true');
       next.set('page', '1');
       return next;
     });
@@ -69,19 +100,29 @@ export function AdminOrdersPage() {
     setSearch(new URLSearchParams());
   }
 
+  const statusCounts = orders.data?.statusCounts;
+
   return <Stack spacing={3} sx={{ minWidth: 0 }}>
     <title>{pageTitle('Đơn hàng | Quản trị')}</title>
 
-    <Box>
-      <Typography component="h1" variant="h3">Đơn hàng</Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-        Theo dõi trạng thái xử lý, tìm theo mã đơn/SĐT và kiểm tra yêu cầu hủy từ khách hàng.
-      </Typography>
-    </Box>
+    <AdminPageHeader
+      title="Đơn hàng"
+      subtitle="Theo dõi trạng thái xử lý, tìm theo mã đơn/SĐT và kiểm tra yêu cầu hủy từ khách hàng."
+      actions={
+        <Button
+          component={Link}
+          to="/admin/orders/new"
+          variant="contained"
+          startIcon={<PlusIcon fontSize="small" />}
+        >
+          Tạo đơn Instagram
+        </Button>
+      }
+    />
 
     {!usable ? <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
       <Alert severity="error" sx={{ width: '100%' }}>Bộ lọc không hợp lệ.</Alert>
-      <Button variant="outlined" onClick={clearFilters}>Xóa lọc</Button>
+      <Button variant="outlined" onClick={clearFilters}>Xóa bộ lọc</Button>
     </Stack> : <Stack spacing={2.5} sx={{ minWidth: 0 }}>
       <Paper elevation={0} sx={{ minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
         <Tabs
@@ -99,80 +140,127 @@ export function AdminOrdersPage() {
             px: { xs: 0.5, sm: 1.5 },
           }}
         >
-          {STATUS_TABS.map((tab) => (
-            <Tab
-              key={tab.value || 'ALL'}
-              value={tab.value}
-              label={tab.label}
-              sx={{ minHeight: 46, textTransform: 'none', fontWeight: status === tab.value ? 600 : 500 }}
-            />
-          ))}
+          {STATUS_TABS.map((tab) => {
+            const count = statusCounts ? (tab.value === '' ? statusCounts.all : statusCounts[tab.value]) : undefined;
+            const label = count !== undefined ? `${tab.label} (${count})` : tab.label;
+            return (
+              <Tab
+                key={tab.value || 'ALL'}
+                value={tab.value}
+                label={label}
+                sx={{ minHeight: 46, textTransform: 'none', fontWeight: status === tab.value ? 600 : 500 }}
+              />
+            );
+          })}
         </Tabs>
 
-        <Stack
-          direction={{ xs: 'column', sm: 'row' }}
-          useFlexGap
-          sx={{ gap: 1.5, alignItems: { sm: 'center' }, p: { xs: 2, sm: 2.5 } }}
-        >
-          <Box
-            component="form"
-            key={q}
-            role="search"
-            aria-label="Tìm đơn hàng"
-            sx={{ flex: 1, minWidth: 0, display: 'flex', gap: 1 }}
-            onSubmit={(event) => {
-              event.preventDefault();
-              changeFilter('q', String(new FormData(event.currentTarget).get('q') ?? '').trim());
-            }}
+        <Stack spacing={1.5} sx={{ p: { xs: 2, sm: 2.5 } }}>
+          <Stack
+            direction={{ xs: 'column', sm: 'row' }}
+            useFlexGap
+            sx={{ gap: 1.5, alignItems: { sm: 'center' }, flexWrap: 'wrap' }}
           >
+            <Box
+              component="form"
+              key={q}
+              role="search"
+              aria-label="Tìm đơn hàng"
+              sx={{ flex: 1, minWidth: { xs: '100%', sm: 260 }, display: 'flex', gap: 1 }}
+              onSubmit={(event) => {
+                event.preventDefault();
+                changeFilter('q', String(new FormData(event.currentTarget).get('q') ?? '').trim());
+              }}
+            >
+              <TextField
+                name="q"
+                type="search"
+                size="small"
+                label="Tìm theo mã đơn, SĐT hoặc tên"
+                defaultValue={q}
+                slotProps={{ htmlInput: { maxLength: MAX_TERM_LENGTH, enterKeyHint: 'search' } }}
+                sx={{ minWidth: 0 }}
+              />
+              <Button type="submit" variant="outlined" size="small" sx={{ minHeight: 40, flexShrink: 0 }}>
+                Tìm
+              </Button>
+            </Box>
+
             <TextField
-              name="q"
-              type="search"
+              type="date"
               size="small"
-              label="Tìm theo mã đơn, SĐT hoặc tên"
-              defaultValue={q}
-              slotProps={{ htmlInput: { maxLength: MAX_TERM_LENGTH, enterKeyHint: 'search' } }}
-              sx={{ minWidth: 0 }}
+              label="Từ ngày"
+              value={from}
+              onChange={(event) => changeFilter('from', event.target.value)}
+              error={!dateRangeValid}
+              slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: to || undefined } }}
+              sx={{ width: { xs: '100%', sm: 160 }, flexShrink: 0 }}
             />
-            <Button type="submit" variant="outlined" size="small" sx={{ minHeight: 40, flexShrink: 0 }}>
-              Tìm
-            </Button>
-          </Box>
-          {hasFilters && (
+            <TextField
+              type="date"
+              size="small"
+              label="Đến ngày"
+              value={to}
+              onChange={(event) => changeFilter('to', event.target.value)}
+              error={!dateRangeValid}
+              slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: from || undefined } }}
+              sx={{ width: { xs: '100%', sm: 160 }, flexShrink: 0 }}
+            />
+
             <Button
               type="button"
-              variant="outlined"
+              variant={hasCancelRequest ? 'contained' : 'outlined'}
+              color={hasCancelRequest ? 'warning' : 'inherit'}
               size="small"
-              onClick={clearFilters}
-              sx={{ minHeight: 40, alignSelf: { xs: 'flex-start', sm: 'auto' }, flexShrink: 0 }}
+              aria-pressed={hasCancelRequest}
+              onClick={toggleCancelRequest}
+              sx={{ minHeight: 40, flexShrink: 0, whiteSpace: 'nowrap' }}
             >
-              Xóa lọc
+              {statusCounts !== undefined ? `Khách xin hủy (${statusCounts.pendingCancelRequests})` : 'Khách xin hủy'}
             </Button>
+
+            {hasFilters && (
+              <Button
+                type="button"
+                variant="outlined"
+                size="small"
+                onClick={clearFilters}
+                sx={{ minHeight: 40, alignSelf: { xs: 'flex-start', sm: 'auto' }, flexShrink: 0 }}
+              >
+                Xóa bộ lọc
+              </Button>
+            )}
+          </Stack>
+          {!dateRangeValid && (
+            <Alert severity="error">Từ ngày phải nhỏ hơn hoặc bằng Đến ngày.</Alert>
           )}
         </Stack>
       </Paper>
 
-      {orders.isPending && <Typography role="status" color="text.secondary">Đang tải đơn hàng…</Typography>}
+      {dateRangeValid && orders.isPending && (
+        <AdminLoadingState label="Đang tải đơn hàng…" variant={isMobile ? 'cards' : 'table'} />
+      )}
 
-      {orders.isError && <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
-        <Alert severity="error" sx={{ width: '100%' }}>
-          {orders.error instanceof ApiError ? orders.error.message : 'Chưa tải được đơn hàng. Vui lòng thử lại.'}
-        </Alert>
-        <Button variant="outlined" disabled={orders.isFetching} onClick={() => { void orders.refetch(); }}>
-          Tải lại đơn hàng
-        </Button>
-      </Stack>}
+      {dateRangeValid && orders.isError && (
+        <AdminErrorState
+          message={orders.error instanceof ApiError ? orders.error.message : 'Chưa tải được đơn hàng. Vui lòng thử lại.'}
+          retryLabel="Tải lại đơn hàng"
+          onRetry={() => { void orders.refetch(); }}
+          retrying={orders.isFetching}
+        />
+      )}
 
-      {orders.data && <>
-        <Typography role="status" sx={{ fontWeight: 500 }}>{orders.data.total} đơn hàng</Typography>
-        {orders.data.items.length === 0 ? <Paper elevation={0} sx={{ p: { xs: 3, sm: 4 } }}>
-          <Stack spacing={1.5} sx={{ alignItems: 'flex-start' }}>
-            <Typography color="text.secondary">
-              {hasFilters ? 'Không có đơn phù hợp bộ lọc.' : page > 1 ? 'Trang này không có đơn.' : 'Chưa có đơn hàng nào.'}
-            </Typography>
-            {page > 1 && <Button variant="outlined" size="small" onClick={() => changePage(1)}>Về trang đầu</Button>}
-          </Stack>
-        </Paper> : <OrdersListContent items={orders.data.items} listSearch={listSearch} isMobile={isMobile} />}
+      {dateRangeValid && orders.data && <>
+        <Typography role="status" sx={{ fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>
+          {orders.data.total} đơn hàng
+        </Typography>
+        {orders.data.items.length === 0 ? (
+          <AdminEmptyState
+            message={hasFilters ? 'Không có đơn phù hợp bộ lọc.' : page > 1 ? 'Trang này không có đơn.' : 'Chưa có đơn hàng nào.'}
+            action={page > 1 ? <Button variant="outlined" size="small" onClick={() => changePage(1)}>Về trang đầu</Button> : undefined}
+          />
+        ) : (
+          <OrdersListContent items={orders.data.items} listSearch={listSearch} isMobile={isMobile} />
+        )}
 
         {orders.data.total > ADMIN_ORDERS_PAGE_SIZE && (
           <Pagination

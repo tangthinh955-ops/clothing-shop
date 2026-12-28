@@ -39,7 +39,13 @@ export interface TransitionRequest {
   /** Re-checks access under the row lock, where a concurrent token change can no longer slip past. */
   authorize?: (order: { lookupTokenHash: string | null }) => void;
   /** Runs inside the transaction, so a failure here rolls the state change back too. */
-  effect?: (tx: Prisma.TransactionClient, order: { code: string }) => Promise<Prisma.OrderUpdateInput | void>;
+  effect?: (tx: Prisma.TransactionClient, order: {
+    code: string;
+    email: string | null;
+    method: OrderMethod;
+    totalVnd: Prisma.Decimal;
+    bankDeadlineAt: Date | null;
+  }) => Promise<Prisma.OrderUpdateInput | void>;
 }
 
 function isTransitionView(value: unknown): value is OrderTransitionView {
@@ -74,7 +80,7 @@ export class OrderTransitionRunner {
         // A same-key request may have committed while this one waited for the lock.
         const recordedNow = await command(tx);
         if (recordedNow) return this.replay(recordedNow, requestHash, orderId);
-        const order = await tx.order.findUnique({ where: { id: orderId }, select: { code: true, status: true, method: true, version: true, lookupTokenHash: true } });
+        const order = await tx.order.findUnique({ where: { id: orderId }, select: { code: true, email: true, status: true, method: true, totalVnd: true, bankDeadlineAt: true, version: true, lookupTokenHash: true } });
         if (!order) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Không tìm thấy đơn hàng.' });
         authorize?.(order);
         if (order.version !== expectedVersion) conflict('Đơn đã thay đổi. Hãy tải lại đơn rồi thử lại.');

@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../../app/App';
+import * as client from '../../../shared/api/client';
 import { authApi } from '../../auth/api/auth.api';
 
 afterEach(() => vi.restoreAllMocks());
@@ -50,5 +51,18 @@ describe('real shop policies', () => {
     expect(main.textContent).toMatch(/TP\. Hồ Chí Minh/);
     expect(screen.getAllByRole('link', { name: 'Instagram @adecy.co' }).length).toBeGreaterThan(0);
     expect(main.textContent).not.toMatch(/sẽ được bổ sung|đang cập nhật/i);
+  });
+
+  it('displays live shippingFeeVnd from /shop-settings/public on /shipping instead of stale 30.000đ', async () => {
+    vi.spyOn(client, 'request').mockImplementation(async (path: string) => {
+      if (path === '/shop-settings/public') {
+        return { shippingFeeVnd: 45000, bankDeadlineMinutes: 120 };
+      }
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    renderPolicy('/shipping');
+
+    expect(await screen.findByText(/45\.000\s*₫/)).toBeVisible();
+    expect(screen.getByRole('main').textContent).not.toMatch(/30\.000đ/);
   });
 });
