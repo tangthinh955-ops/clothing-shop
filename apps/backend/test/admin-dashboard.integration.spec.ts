@@ -200,6 +200,7 @@ describe('GET /api/v1/admin/dashboard (AD.2)', () => {
       packingOrdersCount: 1,
       pendingCancellationRequestsCount: 1,
       failedEmailDeliveriesCount: 1,
+      openRefundObligationsCount: 0,
       lowStockVariantsCount: 2, // available 2 and 0 on PUBLISHED product only
       outOfStockVariantsCount: 1, // available 0
     });

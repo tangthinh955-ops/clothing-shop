@@ -104,8 +104,8 @@ describe('GET /orders/:code (M4.4.1 guest order access)', () => {
     const body = response.body as Record<string, unknown>;
     expect(Object.keys(body).sort()).toEqual(['order', 'timeline']);
     const order = body.order as Record<string, unknown>;
-    expect(Object.keys(order).sort()).toEqual(['cancellationDecision', 'cancellationRequest', 'code', 'createdAt', 'currency', 'deliveredAt', 'items', 'method', 'recipient',
-      'shippingFee', 'status', 'subtotal', 'total', 'trackingNumber']);
+    expect(Object.keys(order).sort()).toEqual(['bankDeadlineAt', 'cancellationDecision', 'cancellationRequest', 'code', 'createdAt', 'currency', 'deliveredAt', 'items', 'method', 'paymentSummary', 'recipient',
+      'shippingFee', 'status', 'subtotal', 'total', 'trackingNumber', 'vietQr']);
     expect(order).toMatchObject({ code: CODE_A, status: 'CONFIRMED', method: 'COD', currency: 'VND',
       createdAt: createdAt.toISOString(), subtotal: 400000, shippingFee: 30000, total: 430000, trackingNumber: null, deliveredAt: null,
       cancellationRequest: null, cancellationDecision: null });

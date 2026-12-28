@@ -148,8 +148,8 @@ describe('POST /orders/lookup (M4.4.2 guest order lookup)', () => {
     expect(TOKEN_PATTERN.test(token as string)).toBe(true);
     expect(token).not.toBe(TOKEN_A); // a genuinely new 192-bit token, not a re-release
     const order = body.order as Record<string, unknown>;
-    expect(Object.keys(order).sort()).toEqual(['cancellationDecision', 'cancellationRequest', 'code', 'createdAt', 'currency', 'deliveredAt', 'items', 'method', 'recipient',
-      'shippingFee', 'status', 'subtotal', 'total', 'trackingNumber']);
+    expect(Object.keys(order).sort()).toEqual(['bankDeadlineAt', 'cancellationDecision', 'cancellationRequest', 'code', 'createdAt', 'currency', 'deliveredAt', 'items', 'method', 'paymentSummary', 'recipient',
+      'shippingFee', 'status', 'subtotal', 'total', 'trackingNumber', 'vietQr']);
     expect(order).toMatchObject({ code: CODE_A, status: 'CONFIRMED', method: 'COD', currency: 'VND',
       subtotal: 400000, shippingFee: 30000, total: 430000, trackingNumber: null, deliveredAt: null,
       cancellationRequest: null, cancellationDecision: null });
