@@ -152,8 +152,8 @@ test('backend enforces settings access independently of the frontend redirect', 
   await page.goto('/admin/settings');
   await expect(page).toHaveURL(/\/login$/);
   expect((await page.request.get('/api/v1/admin/settings')).status()).toBe(401);
-  const publicView: { shippingFeeVnd: number; bankDeadlineMinutes: number } = await (await page.request.get('/api/v1/shop-settings/public')).json();
-  expect(Object.keys(publicView).sort()).toEqual(['bankDeadlineMinutes', 'shippingFeeVnd']);
+  const publicView: { shippingFeeVnd: number; bankDeadlineMinutes: number; bankTransferAvailable: boolean } = await (await page.request.get('/api/v1/shop-settings/public')).json();
+  expect(Object.keys(publicView).sort()).toEqual(['bankDeadlineMinutes', 'bankTransferAvailable', 'shippingFeeVnd']);
   expect(publicView.shippingFeeVnd).toBe(current.shippingFeeVnd);
   await login(page, customerEmail);
   await expect(page).toHaveURL(/\/account$/);
